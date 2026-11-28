@@ -1,0 +1,337 @@
+# Skill Manager (`skillmgr`) — 系統設計文件 v3
+
+> **定位**：AI Provider 之間的 **Skill 調和者**。所有 skill 集中放在家目錄的 `~/.skills/`，再以 symlink 讓 **Claude Code**、**Codex**、**Antigravity CLI** 共用同一份內容。一個 skill 只有一份，改一次三邊同時生效。
+
+---
+
+## 1. 核心模型
+
+```text
+                         Users
+                           │  existing skills · GitHub repo
+                           ▼
+ ┌─ Providers ─────┐   ┌──────────────┐       ┌─ ~/.skills/ ─────────┐
+ │ Claude Code     │◄──┤              │       │ skill-a/  SKILL.md   │
+ │ Antigravity CLI │◄──┤ Skill Manager├──────►│ skill-b/  SKILL.md   │
+ │ Codex           │◄──┤              │       │ ...                  │
+ └────────┬────────┘   └──────────────┘       └──────────▲───────────┘
+          │                                              │
+          └───────────────── symlink ────────────────────┘
+```
+
+| 角色 | 說明 |
+|---|---|
+| **`~/.skills/`（Hub）** | 唯一存放 skill 內容的地方。每個 skill 一個資料夾。 |
+| **Provider 目錄** | 只放指向 Hub 的 symlink，不放實體內容。 |
+| **Skill Manager** | 負責把 skill 收進 Hub、建立 / 移除 provider 連結、列出狀態。 |
+
+### 1.1 範圍
+
+- **支援的 provider**：Claude Code、Codex、Antigravity CLI。
+- **只管 skill**：Plugin 只取出其中的 skills，slash commands 轉成 skill；hooks、MCP、subagents 不處理，匯入時列出告知。
+- **非目標（本版）**：Profile、project scope、hooks / MCP / subagents 的跨 provider 轉換。
+
+---
+
+## 2. Hub 目錄結構
+
+```text
+~/.skills/
+├── clarify/                  # owned: real directory (moved in or downloaded)
+│   └── SKILL.md
+├── prd -> ~/workspace/.../sdd-skills/skills/prd   # linked: lives in a git repo
+├── react-best-practices/     # owned: copied from GitHub
+├── sdd-skills--review/       # generated: converted from a slash command
+└── .skillmgr/                # metadata (dot-prefixed; never treated as a skill)
+    ├── registry.json
+    └── cache/<owner>__<repo>/    # GitHub clones used for import & update
+```
+
+### 2.1 Hub 裡的三種 skill
+
+| 類型 | 是什麼 | 來源 | 改內容 |
+|---|---|---|---|
+| **owned** | Hub 裡的實體資料夾 | 從 provider 目錄搬進來，或從 GitHub 下載 | 直接改 `~/.skills/<name>/` |
+| **linked** | Hub 裡的 symlink，指向外部資料夾 | 原檔位於 git repo、本機開發中的 plugin 等不能搬的地方 | 改原 repo，即時生效 |
+| **generated** | skillmgr 產生的實體資料夾 | Plugin 的 slash command 轉換而來 | 由 `sync` 依來源重新產生，不建議手改 |
+
+### 2.2 `registry.json`
+
+```json
+{
+  "version": 3,
+  "skills": {
+    "clarify": {
+      "kind": "owned",
+      "origin": { "type": "provider", "provider": "claude", "path": "~/.claude/skills/clarify" },
+      "providers": ["claude", "codex", "antigravity"]
+    },
+    "prd": {
+      "kind": "linked",
+      "target": "/Users/james/workspace/SideProjects/working_skills/sdd-skills/skills/prd",
+      "providers": ["claude", "codex"]
+    },
+    "react-best-practices": {
+      "kind": "owned",
+      "origin": {
+        "type": "github",
+        "repo": "vercel-labs/agent-skills",
+        "ref": "main",
+        "commit": "9f8e7d6",
+        "subpath": "skills/react-best-practices",
+        "contentHash": "sha256:…"
+      },
+      "providers": ["claude", "antigravity"]
+    },
+    "sdd-skills--review": {
+      "kind": "generated",
+      "origin": { "type": "command", "file": "/Users/james/.../sdd-skills/commands/review.md", "sourceHash": "sha256:…" },
+      "providers": ["codex"]
+    }
+  },
+  "managedLinks": [
+    { "provider": "claude", "path": "~/.claude/skills/clarify", "target": "~/.skills/clarify" }
+  ]
+}
+```
+
+`managedLinks` 記錄 skillmgr 建立的每一條 symlink，移除時只動這份清單內的項目。
+
+---
+
+## 3. Provider 掛載方式
+
+| Provider | 連結位置 | 方式 | 備註 |
+|---|---|---|---|
+| Claude Code | `~/.claude/skills/<name>` → `~/.skills/<name>` | 目錄 symlink | 會跟隨 symlink |
+| Codex | `~/.agents/skills/<name>` → `~/.skills/<name>` | 目錄 symlink | 會跟隨 symlink。`~/.codex/skills` 已 deprecated，不寫入；同名 skill 若兩處都有會重複出現，`ls` 會提示 |
+| Antigravity CLI | `~/.gemini/config/skills/<name>` → `~/.skills/<name>` | 目錄 symlink *(待驗證)* | 若不跟隨 symlink，改在 `~/.gemini/config/skills.json` 加一筆 `{"path": "/Users/<you>/.skills", "include_only": [...]}`（必須是絕對路徑，`~` 不展開），由 skillmgr 維護 `include_only` |
+
+### 3.1 相容性：讓一份 SKILL.md 三邊都能讀
+
+| 規則 | 原因 | owned / generated | linked |
+|---|---|---|---|
+| frontmatter 必須有 `name` | Codex 必要欄位 | 匯入時自動補上（= 資料夾名） | 不能改原檔 → 對 Codex 標示 `⚠ incompatible`，並提示可改為 owned |
+| frontmatter 必須有 `description` | 三家都需要它來觸發 skill | 缺少時要求使用者輸入 | 同上 |
+| `name` 與資料夾名一致、lowercase-hyphen | 避免各家解析不一致 | 匯入時檢查，不符則要求改名 | 以資料夾名為準 |
+| Claude 專屬欄位（`allowed-tools`、`context`…） | 其他 provider 會忽略 | 保留不動，`ls --details` 顯示 INFO | 同左 |
+| 內文提到 `Bash`、`AskUserQuestion` 等工具名稱 | 模型通常能語意對應 | 不改寫，顯示 INFO | 同左 |
+
+---
+
+## 4. 新增 Skill 的兩種方式
+
+### 4.1 方式一：收編既有 skill
+
+使用者直接輸入 skill 名稱，或從畫面上列出的 skill 中選一個，決定要不要同步到 `~/.skills` 讓其他 provider 也能用。
+
+```bash
+skillmgr add clarify                 # by name
+skillmgr add                         # pick from a list (unmanaged skills found in provider dirs)
+skillmgr add ~/path/to/skill-repo    # a local path
+```
+
+**名稱解析**：依序搜尋三個 provider 的 skill 目錄與已安裝 plugin 內的 skills；有多個同名候選時列出讓使用者選。
+
+**搬移規則**（依原檔位置決定）：
+
+| 原檔狀況 | 動作 | Hub 結果 |
+|---|---|---|
+| Provider 目錄裡的實體資料夾（例：`~/.claude/skills/foo/`） | **搬進** `~/.skills/foo/`，原位置換成指向 Hub 的 symlink | owned |
+| Provider 目錄裡的 symlink（例：指向某個 repo） | 不搬；`~/.skills/foo` 指向原 symlink 的最終目標，provider 連結改指向 Hub | linked |
+| 位於 git repo 內（往上找得到 `.git`） | 不搬；`~/.skills/foo` → 原路徑 | linked |
+| Provider 原生 plugin 安裝的 skill（例：`~/.claude/plugins/...`） | 不搬。Plugin 來自本機路徑 → linked 到該路徑；否則複製一份 | linked / owned |
+
+搬移完成後詢問要連到哪些 provider；原本所在的 provider 自動保持連結。若原 skill 是透過 provider 的 plugin 系統提供，就不再對該 provider 建連結，避免重複載入。
+
+**搬移的安全性**：
+- 同一個檔案系統用 `rename`（原子操作）；跨檔案系統則「複製 → 比對 hash → 刪除原檔」。
+- 每一步寫入操作日誌，失敗時回滾，不會留下「原檔已刪、連結未建」的狀態。
+- `skillmgr remove <name> --restore` 可把 owned skill 搬回原位置。
+
+### 4.2 方式二：從 GitHub 匯入
+
+```bash
+skillmgr add vercel-labs/agent-skills
+skillmgr add https://github.com/vercel-labs/agent-skills/tree/main/skills
+```
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant S as skillmgr
+    participant G as GitHub
+    U->>S: skillmgr add owner/repo
+    S->>G: git clone --depth 1 → ~/.skills/.skillmgr/cache/
+    S->>S: detect skills (static scan only)
+    alt no skill found
+        S-->>U: explain what was checked, remove cache
+    else skills found
+        S-->>U: list skills + compatibility notes
+        U->>S: select skills
+        S->>S: copy into ~/.skills/<name>/ (owned), normalize frontmatter
+        U->>S: select providers
+        S->>S: create symlinks
+    end
+```
+
+**偵測規則**（依序，可同時成立）：
+
+| 偵測到 | 判定 |
+|---|---|
+| 根目錄 `SKILL.md` | 單一 skill |
+| `skills/*/SKILL.md`、`.claude/skills/*`、`.agents/skills/*`，或深度 ≤ 3 的 `*/SKILL.md` | Skill 集合 |
+| `.claude-plugin/plugin.json`、`.codex-plugin/`、`.antigravity-plugin/`、`gemini-extension.json` | Plugin：取出 skills 與 commands |
+| `.claude-plugin/marketplace.json`、`.agents/plugins/marketplace.json` | Marketplace：先列出 plugin 讓使用者選 |
+| 以上皆無 | 不是 skill repo，報錯並清除 cache |
+
+掃描排除 `.git`、`node_modules`、`vendor`，只做靜態分析，不執行 repo 內任何程式。
+
+**更新**：`skillmgr update` 重新拉取並比對。若 Hub 裡的內容被使用者改過（hash 與紀錄不同），列出差異並詢問要覆蓋、保留或略過。
+
+### 4.3 Plugin 的處理
+
+| 元件 | 處理 |
+|---|---|
+| `skills/*/SKILL.md` | 收進 Hub。本機 plugin → linked；GitHub plugin → owned |
+| `commands/*.md` | 轉成 generated skill，命名為 `<plugin>--<command>`：`description` 沿用 command 的 description；`$ARGUMENTS` / `$1` 等佔位符改寫為「使用者在指令後提供的參數」的文字說明 |
+| `hooks/`、`.mcp.json`、`agents/`、`CLAUDE.md`、LSP 等 | 不處理，匯入時列出「以下元件未納入」 |
+
+---
+
+## 5. 清單檢視
+
+`skillmgr ls` 列出 Hub 裡的每個 skill，以及三個 provider 目錄中**還沒納入 Hub** 的 skill（方便接著 `add`）。
+
+### 5.1 狀態符號
+
+| 符號 | 意義 |
+|---|---|
+| `✓` | 已透過 Hub 連結 |
+| `●` | Provider 本身就有，但不是透過 Hub（尚未納管） |
+| `·` | 沒有 |
+| `⚠` | 無法在此 provider 使用（例如 linked skill 缺 `name`，Codex 讀不到） |
+| `✗` | 連結失效 |
+
+### 5.2 範例
+
+```text
+$ skillmgr ls
+SKILL                   KIND       CLAUDE  CODEX  AGY
+clarify                 owned      ✓       ✓      ✓
+prd                     linked     ✓       ⚠      ·
+react-best-practices    owned      ✓       ·      ✓
+sdd-skills--review      generated  ·       ✓      ·
+
+Not in hub (run `skillmgr add <name>`):
+my-notes                           ●       ·      ·
+pdf                                ·       ●      ·
+
+4 in hub · 2 unmanaged · 1 warning
+```
+
+篩選：`--missing codex`、`--provider claude`、`--unmanaged`、`--json`。
+
+### 5.3 TUI
+
+`skillmgr`（不帶參數）或 `skillmgr tui` 開啟矩陣：
+
+```text
+ skillmgr  ~/.skills  4 skills  │  / filter  a add  ? help  q quit
+──────────────────────────────────────────────────────────────────
+ SKILL                   KIND        CLAUDE   CODEX   AGY
+ clarify                 owned       ✓        ✓       ✓
+ prd                     linked      ✓        ⚠       ·
+ react-best-practices    owned       ✓        ·       ✓
+ ── not in hub ──
+ my-notes                            ●        ·       ·
+──────────────────────────────────────────────────────────────────
+ prd → ~/workspace/.../sdd-skills/skills/prd
+  codex: frontmatter has no 'name' (linked; cannot edit source)
+──────────────────────────────────────────────────────────────────
+ [space] link/unlink  [←→] column  [enter] add to hub  [g] GitHub
+```
+
+- 在 Hub skill 的 provider 格子上按空白鍵：建立 / 移除連結。
+- 在「not in hub」的 skill 上按 Enter：收編進 Hub。
+- `g`：輸入 GitHub repo 匯入。
+
+---
+
+## 6. CLI 指令
+
+```bash
+skillmgr                              # TUI
+skillmgr ls [--missing P] [--provider P] [--unmanaged] [--json]
+
+skillmgr add [<name> | <path> | <owner/repo> | <github-url>]
+             [--providers claude,codex,antigravity] [--as <new-name>] [--yes]
+
+skillmgr link   <skill> --to   claude,codex,antigravity
+skillmgr unlink <skill> --from codex
+
+skillmgr remove <skill> [--restore]   # unlink everywhere; delete or move back
+skillmgr update [<skill>]             # refresh GitHub-sourced skills
+skillmgr sync                         # regenerate commands, repair broken links
+```
+
+**同名衝突**：Hub 已有同名 skill 時，詢問「改名（`--as`）/ 略過 / 覆蓋（僅限 owned 且來源相同）」。
+
+---
+
+## 7. 安全原則
+
+1. **只刪自己建的連結**：`managedLinks` 外的任何檔案不刪、不覆蓋；目標位置已有非託管項目時報錯跳過。
+2. **不搬 repo 與 plugin 裡的檔案**：位於 git repo 或 provider plugin 目錄的 skill 一律用 linked。
+3. **搬移可回滾、可還原**：操作日誌 + `remove --restore`。
+4. **先預覽再寫入**：`add` 預設顯示計畫並確認，`--yes` 跳過。
+5. **不執行來源程式碼**：偵測與檢查皆為靜態分析。
+
+---
+
+## 8. 技術選型與專案骨架
+
+**Go（`cobra` + `bubbletea` / `bubbles` / `lipgloss`）**：單一二進位、TUI 成熟、symlink 與檔案搬移處理乾淨。
+
+Package by feature，完整規則見 [`.claude/rules/architecture.md`](.claude/rules/architecture.md)：
+
+```text
+skill-manager/
+├── cmd/skillmgr/main.go     # composition root
+├── internal/
+│   ├── skill/               # SKILL.md frontmatter parse/normalize, compatibility checks
+│   ├── provider/            # Claude Code / Codex / Antigravity paths and link rules
+│   ├── hub/                 # ~/.skills, registry, link / unlink / remove, sync
+│   ├── adoption/            # name resolution, move-or-link rules, journal & rollback
+│   ├── gitimport/           # URL parsing, clone, detect, update; plugin commands → skill
+│   ├── inventory/           # `ls` matrix
+│   ├── cli/                 # root cobra command
+│   ├── tui/                 # Bubble Tea matrix
+│   └── infrastructure/      # git proxy, registry repository
+├── test/                    # end-to-end tests against a temp $HOME
+└── testdata/
+```
+
+測試一律在暫存的 `$HOME` 下執行；搬移與回滾以 fixture 驗證檔案系統最終狀態。
+
+---
+
+## 9. 路線圖
+
+| 里程碑 | 內容 |
+|---|---|
+| **M1 — Hub 與收編** | `~/.skills` 與 registry；三個 provider 的掃描與 symlink；`add <name>`（搬移 / linked 規則、回滾）；`link` / `unlink` / `remove`；`ls`。實測 Antigravity 是否跟隨 symlink。 |
+| **M2 — GitHub 匯入** | URL 解析、clone、偵測、選 skill 與 provider、`update`（含本機修改偵測）。 |
+| **M3 — Plugin 與 TUI** | Plugin 取 skills、commands → skill、`sync`；Bubble Tea 矩陣。 |
+| 之後 | Profile（一次切換一組 provider 連結）、project scope、hooks / MCP 的跨 provider 轉換。 |
+
+---
+
+## 10. 待驗證事項
+
+| 項目 | 影響 | 時機 |
+|---|---|---|
+| Antigravity 是否跟隨 symlink 的 skill 目錄 | 決定用 symlink 還是 `skills.json` | M1 |
+| Codex 在 `~/.agents/skills` 與 `~/.codex/skills` 同名時的行為 | `ls` 的重複提示怎麼呈現 | M1 |
+| 其他 provider 遇到 Claude 專屬 frontmatter 欄位是否會報錯 | 是否需要在 owned skill 中移除這些欄位 | M1 |
+| Antigravity slash command 是否有參數佔位符 | commands → skill 的改寫方式 | M3 |

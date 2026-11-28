@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>skillmgr 設計導覽</title>
+<style>
+:root{
+  --bg:#f7f6f2; --surface:#ffffff; --surface-2:#efede6; --text:#1d1d1b; --muted:#6b6a63;
+  --border:#dcd9cf; --accent:#3b5bdb; --accent-soft:#e6ebfb; --ok:#2f8a4c; --ok-soft:#e2f3e7;
+  --warn:#b7791f; --warn-soft:#fbf0dc; --bad:#c0392b; --bad-soft:#f9e3e0;
+  --term-bg:#1b1d23; --term-text:#d9dce3; --term-dim:#7d8494; --term-acc:#8fb4ff; --term-ok:#7fd49b; --term-warn:#f0c674; --term-bad:#ff8a80;
+  --mono:"JetBrains Mono","SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15161a; --surface:#1d1f25; --surface-2:#25282f; --text:#e8e6df; --muted:#9a988f;
+    --border:#3a3d46; --accent:#8fa8ff; --accent-soft:#252c45; --ok:#6fcf8f; --ok-soft:#1f3327;
+    --warn:#f0b955; --warn-soft:#3a2f1a; --bad:#ff8a80; --bad-soft:#3d2321; --term-bg:#0f1014;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15161a; --surface:#1d1f25; --surface-2:#25282f; --text:#e8e6df; --muted:#9a988f;
+  --border:#3a3d46; --accent:#8fa8ff; --accent-soft:#252c45; --ok:#6fcf8f; --ok-soft:#1f3327;
+  --warn:#f0b955; --warn-soft:#3a2f1a; --bad:#ff8a80; --bad-soft:#3d2321; --term-bg:#0f1014;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.7;font-size:16px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+header.hero{padding:64px 0 40px;border-bottom:1px solid var(--border)}
+.eyebrow{font-family:var(--mono);font-size:13px;color:var(--accent);letter-spacing:.04em}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.2;margin:8px 0 16px}
+h2{font-size:26px;margin:0 0 6px}
+h3{font-size:18px;margin:0 0 6px}
+.lede{font-size:18px;color:var(--muted);max-width:760px;margin:0}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--border)}
+nav.toc .wrap{display:flex;gap:4px;overflow-x:auto;padding-top:8px;padding-bottom:8px}
+nav.toc a{white-space:nowrap;font-size:14px;color:var(--muted);text-decoration:none;padding:4px 10px;border-radius:6px}
+nav.toc a:hover{background:var(--surface-2);color:var(--text)}
+section{padding:56px 0;border-bottom:1px solid var(--border)}
+.sub{color:var(--muted);margin:0 0 24px;max-width:780px}
+.grid{display:grid;gap:14px}
+.g3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px}
+.card p{margin:4px 0 0;color:var(--muted);font-size:15px}
+.num{font-family:var(--mono);font-size:12px;color:var(--accent)}
+code{font-family:var(--mono);font-size:.88em;background:var(--surface-2);padding:1px 5px;border-radius:4px}
+/* diagram */
+.diagram{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;overflow-x:auto}
+.diagram svg{display:block;width:100%;min-width:640px;height:auto}
+.d-box{fill:var(--bg);stroke:var(--text);stroke-width:1.6}
+.d-prov{fill:none;stroke:var(--ok);stroke-width:2}
+.d-hub{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.8}
+.d-line{stroke:var(--text);stroke-width:1.6;fill:none}
+.d-link{stroke:var(--accent);stroke-width:1.8;fill:none;stroke-dasharray:6 5}
+.d-t{fill:var(--text);font-family:var(--sans);font-size:15px;font-weight:600}
+.d-s{fill:var(--muted);font-family:var(--mono);font-size:12px}
+.d-a{fill:var(--accent);font-family:var(--mono);font-size:12.5px}
+/* tables */
+.scroll{overflow-x:auto;border:1px solid var(--border);border-radius:12px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;background:var(--surface)}
+.tbl th,.tbl td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--border);vertical-align:top}
+.tbl th{background:var(--surface-2);font-weight:600;font-size:13px;white-space:nowrap}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td:first-child{font-weight:600}
+.pill{display:inline-block;font-family:var(--mono);font-size:11.5px;padding:1px 8px;border-radius:999px;font-weight:600;white-space:nowrap}
+.p-ok{background:var(--ok-soft);color:var(--ok)}
+.p-warn{background:var(--warn-soft);color:var(--warn)}
+.p-bad{background:var(--bad-soft);color:var(--bad)}
+.p-info{background:var(--accent-soft);color:var(--accent)}
+/* tabs */
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
+.tab{font:inherit;font-size:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:6px 12px;border-radius:999px;cursor:pointer}
+.tab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme="dark"] .tab[aria-selected="true"]{color:#111}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .tab[aria-selected="true"]{color:#111}}
+.panel{display:none}
+.panel.on{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:20px}
+@media (max-width:860px){.panel.on{grid-template-columns:1fr}}
+.steps{margin:0;padding-left:20px}
+.steps li{margin-bottom:8px}
+.why{margin-top:14px;padding:12px 14px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;font-size:14.5px}
+/* terminal */
+.term{background:var(--term-bg);color:var(--term-text);border-radius:12px;font-family:var(--mono);font-size:12.8px;line-height:1.6;overflow:auto}
+.term .bar{display:flex;gap:6px;padding:10px 12px;border-bottom:1px solid #2a2d35}
+.term .bar i{width:10px;height:10px;border-radius:50%;background:#3a3e48;display:block}
+.term pre{margin:0;padding:14px 16px;white-space:pre}
+.c-p{color:var(--term-acc)} .c-d{color:var(--term-dim)} .c-ok{color:var(--term-ok)} .c-w{color:var(--term-warn)} .c-b{color:var(--term-bad)}
+.sel{background:#2a3350;display:inline-block;min-width:100%}
+/* roadmap */
+.road{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.road .card{border-top:4px solid var(--accent)}
+.road ul{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--muted)}
+footer{padding:40px 0 60px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">skillmgr · design overview · v3</div>
+    <h1>一份 skill，放在 <code style="font-size:.85em">~/.skills</code>，<br>三個 AI CLI 一起用。</h1>
+    <p class="lede">skillmgr 是 AI provider 之間的 skill 調和者。所有 skill 集中在家目錄的 <code>~/.skills/</code>，Claude Code、Codex、Antigravity CLI 的 skill 目錄只放 symlink 指回來。改一次，三邊同時生效。</p>
+  </div>
+</header>
+
+<nav class="toc"><div class="wrap">
+  <a href="#model">核心模型</a><a href="#kinds">Hub 內容</a><a href="#add">新增 skill</a>
+  <a href="#usage">預期使用方式</a><a href="#cli">指令一覽</a><a href="#roadmap">路線圖</a><a href="#verify">待驗證</a>
+</div></nav>
+
+<main>
+<section id="model"><div class="wrap">
+  <h2>核心模型</h2>
+  <p class="sub">內容只存在 Hub。Provider 目錄裡只有連結，skillmgr 負責收編、連結和列出狀態。</p>
+  <div class="diagram" role="img" aria-label="Users 把既有 skill 或 GitHub repo 交給 Skill Manager；Skill Manager 把內容放進 ~/.skills，並在 Claude、Antigravity、Codex 建立指向 ~/.skills 的 symlink">
+    <svg viewBox="0 0 900 400" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--text)"/></marker>
+        <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--accent)"/></marker>
+      </defs>
+      <!-- providers -->
+      <rect class="d-prov" x="30" y="40" width="200" height="290" rx="22"/>
+      <text class="d-s" x="130" y="30" text-anchor="middle">PROVIDERS</text>
+      <rect class="d-box" x="50" y="60" width="160" height="60" rx="12"/><text class="d-t" x="130" y="88" text-anchor="middle">Claude Code</text><text class="d-s" x="130" y="107" text-anchor="middle">~/.claude/skills/</text>
+      <rect class="d-box" x="50" y="155" width="160" height="60" rx="12"/><text class="d-t" x="130" y="183" text-anchor="middle">Antigravity</text><text class="d-s" x="130" y="202" text-anchor="middle">~/.gemini/config/skills/</text>
+      <rect class="d-box" x="50" y="250" width="160" height="60" rx="12"/><text class="d-t" x="130" y="278" text-anchor="middle">Codex</text><text class="d-s" x="130" y="297" text-anchor="middle">~/.agents/skills/</text>
+      <!-- users -->
+      <rect class="d-box" x="370" y="20" width="160" height="50" rx="12"/><text class="d-t" x="450" y="51" text-anchor="middle">Users</text>
+      <line class="d-line" x1="450" y1="70" x2="450" y2="152" marker-end="url(#ah)"/>
+      <text class="d-s" x="462" y="102">existing skills</text><text class="d-s" x="462" y="120">GitHub repo</text>
+      <!-- manager -->
+      <rect class="d-box" x="365" y="155" width="170" height="60" rx="12"/><text class="d-t" x="450" y="190" text-anchor="middle">Skill Manager</text>
+      <line class="d-line" x1="365" y1="175" x2="214" y2="95" marker-end="url(#ah)"/>
+      <line class="d-line" x1="365" y1="185" x2="214" y2="185" marker-end="url(#ah)"/>
+      <line class="d-line" x1="365" y1="195" x2="214" y2="275" marker-end="url(#ah)"/>
+      <text class="d-s" x="290" y="140" text-anchor="middle">link / unlink</text>
+      <line class="d-line" x1="535" y1="185" x2="636" y2="185" marker-end="url(#ah)"/>
+      <text class="d-s" x="586" y="175" text-anchor="middle">store</text>
+      <!-- hub -->
+      <rect class="d-hub" x="640" y="120" width="230" height="160" rx="14"/>
+      <text class="d-t" x="660" y="150">~/.skills/</text>
+      <text class="d-s" x="672" y="178">├─ clarify/</text>
+      <text class="d-s" x="672" y="200">├─ prd → repo</text>
+      <text class="d-s" x="672" y="222">├─ react-best-practices/</text>
+      <text class="d-s" x="672" y="244">└─ …</text>
+      <!-- symlink -->
+      <path class="d-link" d="M30,185 C0,185 10,370 60,370 L755,370 L755,284" marker-end="url(#ahb)"/>
+      <text class="d-a" x="400" y="362" text-anchor="middle">symlink：provider/&lt;name&gt; → ~/.skills/&lt;name&gt;</text>
+    </svg>
+  </div>
+  <div class="grid g3" style="margin-top:16px">
+    <div class="card"><h3>只管 skill</h3><p>Plugin 只取出 skills，slash commands 轉成 skill。hooks、MCP、subagents 不處理，匯入時會列出來。</p></div>
+    <div class="card"><h3>一份 SKILL.md 三邊通用</h3><p>收進 Hub 時補齊 <code>name</code>、<code>description</code>（Codex 必要），三家都讀同一個資料夾。</p></div>
+    <div class="card"><h3>只動自己建的連結</h3><p>所有連結記錄在 <code>registry.json</code>。目標位置已有別的東西時報錯跳過，不覆蓋。</p></div>
+  </div>
+</div></section>
+
+<section id="kinds"><div class="wrap">
+  <h2>Hub 裡的三種 skill</h2>
+  <p class="sub">大多數是實體資料夾。不能搬的（在 git repo 或 plugin 裡）就用連結，命令轉換的則由 skillmgr 產生。</p>
+  <div class="scroll"><table class="tbl">
+    <tr><th>類型</th><th>Hub 裡是什麼</th><th>從哪來</th><th>要改內容時</th></tr>
+    <tr><td><span class="pill p-ok">owned</span></td><td>實體資料夾</td><td>從 provider 目錄搬進來，或從 GitHub 下載</td><td>直接改 <code>~/.skills/&lt;name&gt;/</code></td></tr>
+    <tr><td><span class="pill p-info">linked</span></td><td>指向外部的 symlink</td><td>原檔在 git repo、本機開發中的 plugin</td><td>改原 repo，即時生效</td></tr>
+    <tr><td><span class="pill p-warn">generated</span></td><td>skillmgr 產生的資料夾</td><td>Plugin 的 slash command</td><td>改原 command，再 <code>skillmgr sync</code></td></tr>
+  </table></div>
+</div></section>
+
+<section id="add"><div class="wrap">
+  <h2>新增 skill 的兩種方式</h2>
+  <p class="sub">收編電腦上既有的 skill，或從 GitHub 匯入。兩者最後都進到 <code>~/.skills</code>，再選要連到哪些 provider。</p>
+  <div class="grid g3" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <div class="card"><div class="num">方式一</div><h3>收編既有 skill</h3>
+      <p>輸入名稱，或從列出的清單中挑一個。依原檔位置決定怎麼收：</p>
+      <div class="scroll" style="margin-top:12px"><table class="tbl">
+        <tr><th>原檔位置</th><th>動作</th></tr>
+        <tr><td>provider 目錄裡的實體資料夾</td><td>搬進 Hub，原處換成 symlink → <span class="pill p-ok">owned</span></td></tr>
+        <tr><td>provider 目錄裡的 symlink</td><td>Hub 指向原本的最終目標 → <span class="pill p-info">linked</span></td></tr>
+        <tr><td>git repo 內</td><td>不搬，Hub 連過去 → <span class="pill p-info">linked</span></td></tr>
+        <tr><td>provider 的 plugin 安裝的</td><td>不搬；本機 plugin 用連結，否則複製</td></tr>
+      </table></div>
+    </div>
+    <div class="card"><div class="num">方式二</div><h3>從 GitHub 匯入</h3>
+      <p>給 <code>owner/repo</code> 或網址。skillmgr 淺層 clone、靜態掃描，判斷是單一 skill、skill 集合、plugin 還是 marketplace；選好的 skill 複製進 Hub（<span class="pill p-ok">owned</span>），並記下 repo 與 commit 供日後 <code>update</code>。</p>
+      <p style="margin-top:10px">找不到任何 skill 時，會說明檢查過哪些位置並清掉 cache。</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="usage"><div class="wrap">
+  <h2>預期使用方式</h2>
+  <p class="sub">指令與輸出是依設計推演的預期樣貌，不是既有實作。</p>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-t="u1" aria-selected="true">看清單</button>
+    <button class="tab" role="tab" data-t="u2">收編一個 skill</button>
+    <button class="tab" role="tab" data-t="u3">從清單挑</button>
+    <button class="tab" role="tab" data-t="u4">開發中的 repo</button>
+    <button class="tab" role="tab" data-t="u5">從 GitHub 匯入</button>
+    <button class="tab" role="tab" data-t="u6">TUI</button>
+    <button class="tab" role="tab" data-t="u7">更新與移除</button>
+  </div>
+
+  <div class="panel on" id="u1">
+    <div>
+      <h3>每個 skill 在哪裡有、哪裡沒有</h3>
+      <ol class="steps">
+        <li>上半部是 Hub 裡的 skill，以及三個 provider 是否已連上。</li>
+        <li>下半部是 provider 目錄裡還沒納入 Hub 的 skill，可以直接 <code>add</code>。</li>
+        <li><code>--missing codex</code> 只列 Codex 缺的；<code>--json</code> 給腳本用。</li>
+      </ol>
+      <div class="why"><code>✓</code> 已透過 Hub 連結 · <code>●</code> provider 本身有、尚未納管 · <code>·</code> 沒有 · <code>⚠</code> 這個 provider 讀不到 · <code>✗</code> 連結失效</div>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="c-p">$</span> skillmgr ls
+SKILL                   KIND       CLAUDE  CODEX  AGY
+clarify                 owned      <span class="c-ok">✓</span>       <span class="c-ok">✓</span>      <span class="c-ok">✓</span>
+prd                     linked     <span class="c-ok">✓</span>       <span class="c-w">⚠</span>      <span class="c-d">·</span>
+react-best-practices    owned      <span class="c-ok">✓</span>       <span class="c-d">·</span>      <span class="c-ok">✓</span>
+sdd-skills--review      generated  <span class="c-d">·</span>       <span class="c-ok">✓</span>      <span class="c-d">·</span>
+
+<span class="c-d">Not in hub (run `skillmgr add &lt;name&gt;`):</span>
+my-notes                           ●       <span class="c-d">·</span>      <span class="c-d">·</span>
+pdf                                <span class="c-d">·</span>       ●      <span class="c-d">·</span>
+
+4 in hub · 2 unmanaged · <span class="c-w">1 warning</span></pre></div>
+  </div>
+
+  <div class="panel" id="u2">
+    <div>
+      <h3>把 Claude 的 skill 分享給另外兩個</h3>
+      <ol class="steps">
+        <li>輸入名稱，skillmgr 在三個 provider 目錄裡找到它。</li>
+        <li>它是 <code>~/.claude/skills</code> 裡的實體資料夾，所以搬進 Hub，原處換成 symlink。Claude 照常可用。</li>
+        <li>缺 <code>name</code> 欄位，順手補上（Codex 需要）。</li>
+        <li>選要再連到哪些 provider。</li>
+      </ol>
+      <div class="why">反悔可用 <code>skillmgr remove my-notes --restore</code>，搬回原位置。</div>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="c-p">$</span> skillmgr add my-notes
+found: ~/.claude/skills/my-notes  (real directory)
+
+Plan
+  move     ~/.claude/skills/my-notes → ~/.skills/my-notes
+  link     ~/.claude/skills/my-notes → ~/.skills/my-notes
+  fix      add 'name: my-notes' to frontmatter
+
+Also link to:
+  <span class="c-ok">[x]</span> Codex
+  <span class="c-ok">[x]</span> Antigravity
+
+Apply? [Y/n] y
+<span class="c-ok">✓</span> my-notes is now in ~/.skills · linked to 3 providers</pre></div>
+  </div>
+
+  <div class="panel" id="u3">
+    <div>
+      <h3>不記得名字，從清單挑</h3>
+      <ol class="steps">
+        <li><code>skillmgr add</code> 不帶參數，列出三個 provider 中尚未納管的 skill。</li>
+        <li>可一次勾選多個。</li>
+        <li>同名但來自不同 provider 時，標示出處讓你選。</li>
+      </ol>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="c-p">$</span> skillmgr add
+Unmanaged skills  <span class="c-d">(space to toggle, enter to confirm)</span>
+  <span class="c-ok">[x]</span> my-notes        claude   ~/.claude/skills/my-notes
+  <span class="c-ok">[x]</span> pdf             codex    ~/.agents/skills/pdf
+  [ ] commit          claude   ~/.claude/skills/commit
+  [ ] commit          codex    ~/.agents/skills/commit   <span class="c-w">same name</span>
+
+Link selected skills to:
+  <span class="c-ok">[x]</span> Claude Code   <span class="c-ok">[x]</span> Codex   <span class="c-ok">[x]</span> Antigravity
+
+<span class="c-ok">✓</span> 2 skills added · 4 new links</pre></div>
+  </div>
+
+  <div class="panel" id="u4">
+    <div>
+      <h3>正在開發的 skill repo</h3>
+      <ol class="steps">
+        <li>給本機路徑；偵測到是 Claude plugin、裡面有 git。</li>
+        <li>skills 不搬，Hub 用連結指回 repo，改 repo 立即生效。</li>
+        <li>slash commands 轉成 skill，hooks / MCP 列出來告訴你沒納入。</li>
+      </ol>
+      <div class="why"><code>prd</code> 的原檔沒有 <code>name</code>，但不能改你 repo 的檔案，所以 Codex 那格標成 <code>⚠</code>，提示你自己補上。</div>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="c-p">$</span> skillmgr add ~/workspace/SideProjects/working_skills/sdd-skills
+detected: claude plugin (git repo) · 9 skills · 1 command
+
+  skills (9)       <span class="c-ok">linked</span>     ~/.skills/&lt;name&gt; → repo
+  commands/review  <span class="c-p">generated</span>  ~/.skills/sdd-skills--review
+  <span class="c-w">!</span> not included: hooks/hooks.json, .mcp.json
+  <span class="c-w">!</span> prd: no 'name' in frontmatter → Codex can't load it
+    (source is in a git repo; edit it there)
+
+Link to:  <span class="c-ok">[x]</span> Claude  <span class="c-ok">[x]</span> Codex  [ ] Antigravity
+<span class="c-ok">✓</span> 10 skills added</pre></div>
+  </div>
+
+  <div class="panel" id="u5">
+    <div>
+      <h3>從 GitHub 挑幾個 skill</h3>
+      <ol class="steps">
+        <li>給 <code>owner/repo</code> 或完整網址（含 <code>/tree/main/skills</code> 也行）。</li>
+        <li>淺層 clone、靜態掃描，不執行 repo 內任何程式。</li>
+        <li>選好的 skill 複製進 Hub，再選 provider。</li>
+        <li>非互動：<code>--providers claude,codex --yes</code></li>
+      </ol>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="c-p">$</span> skillmgr add vercel-labs/agent-skills
+<span class="c-ok">✓</span> cloned (main @ 9f8e7d6)
+<span class="c-ok">✓</span> detected: skill collection · 6 skills under skills/
+
+Select skills
+  <span class="c-ok">[x]</span> react-best-practices
+  <span class="c-ok">[x]</span> web-design-guidelines
+  [ ] composition-patterns
+  ...
+
+Link to:  <span class="c-ok">[x]</span> Claude  [ ] Codex  <span class="c-ok">[x]</span> Antigravity
+
+<span class="c-ok">✓</span> copied 2 skills into ~/.skills · 4 links</pre></div>
+  </div>
+
+  <div class="panel" id="u6">
+    <div>
+      <h3>在矩陣上直接操作</h3>
+      <ol class="steps">
+        <li>直接輸入 <code>skillmgr</code> 就開啟。</li>
+        <li>在 provider 格子上按空白鍵：建立或移除連結。</li>
+        <li>在「not in hub」的 skill 上按 Enter：收進 Hub。</li>
+        <li>按 <code>g</code> 輸入 GitHub repo 匯入。</li>
+      </ol>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre> <b>skillmgr</b>  ~/.skills  4 skills  │  / filter  a add  q quit
+──────────────────────────────────────────────────────────────
+ SKILL                   KIND        CLAUDE   CODEX   AGY
+ clarify                 owned       <span class="c-ok">✓</span>        <span class="c-ok">✓</span>       <span class="c-ok">✓</span>
+<span class="sel"> prd                     linked      ✓        ⚠       ·      </span>
+ react-best-practices    owned       <span class="c-ok">✓</span>        <span class="c-d">·</span>       <span class="c-ok">✓</span>
+ <span class="c-d">── not in hub ──</span>
+ my-notes                            ●        <span class="c-d">·</span>       <span class="c-d">·</span>
+──────────────────────────────────────────────────────────────
+ prd → ~/workspace/.../sdd-skills/skills/prd
+  <span class="c-w">codex: frontmatter has no 'name' (edit source)</span>
+──────────────────────────────────────────────────────────────
+<span class="c-d"> [space] link/unlink  [←→] column  [enter] add  [g] GitHub</span></pre></div>
+  </div>
+
+  <div class="panel" id="u7">
+    <div>
+      <h3>更新與移除</h3>
+      <ol class="steps">
+        <li><code>update</code> 重新拉 GitHub。若你在 Hub 裡改過內容，會先問要不要覆蓋。</li>
+        <li><code>unlink</code> 只拿掉某個 provider 的連結，內容留在 Hub。</li>
+        <li><code>remove</code> 拿掉所有連結；owned skill 可選擇刪除或 <code>--restore</code> 搬回原處。</li>
+      </ol>
+    </div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre><span class="c-p">$</span> skillmgr update
+  react-best-practices  9f8e7d6 → c0ffee1
+  <span class="c-w">!</span> local changes in ~/.skills/react-best-practices
+    [o] overwrite  [k] keep mine  [d] show diff
+  choose › d
+
+<span class="c-p">$</span> skillmgr unlink clarify --from codex
+<span class="c-ok">✓</span> removed ~/.agents/skills/clarify
+
+<span class="c-p">$</span> skillmgr remove my-notes --restore
+<span class="c-ok">✓</span> unlinked from 3 providers
+<span class="c-ok">✓</span> moved back to ~/.claude/skills/my-notes</pre></div>
+  </div>
+</div></section>
+
+<section id="cli"><div class="wrap">
+  <h2>指令一覽</h2>
+  <div class="scroll"><table class="tbl">
+    <tr><th>指令</th><th>用途</th></tr>
+    <tr><td><code>skillmgr</code></td><td>開啟 TUI 矩陣</td></tr>
+    <tr><td><code>skillmgr ls</code></td><td>清單；<code>--missing</code>、<code>--provider</code>、<code>--unmanaged</code>、<code>--json</code></td></tr>
+    <tr><td><code>skillmgr add [name|path|repo|url]</code></td><td>收編既有 skill 或從 GitHub 匯入；不帶參數則從清單挑。<code>--providers</code>、<code>--as</code>、<code>--yes</code></td></tr>
+    <tr><td><code>skillmgr link &lt;skill&gt; --to …</code></td><td>連結到指定 provider</td></tr>
+    <tr><td><code>skillmgr unlink &lt;skill&gt; --from …</code></td><td>移除指定 provider 的連結</td></tr>
+    <tr><td><code>skillmgr remove &lt;skill&gt; [--restore]</code></td><td>移除所有連結，刪除或搬回原處</td></tr>
+    <tr><td><code>skillmgr update [skill]</code></td><td>更新從 GitHub 來的 skill</td></tr>
+    <tr><td><code>skillmgr sync</code></td><td>重新產生 command 轉換的 skill，修復失效連結</td></tr>
+  </table></div>
+</div></section>
+
+<section id="roadmap"><div class="wrap">
+  <h2>路線圖</h2>
+  <div class="road">
+    <div class="card"><div class="num">M1</div><h3>Hub 與收編</h3>
+      <ul><li><code>~/.skills</code> 與 registry</li><li>三個 provider 的掃描與 symlink</li><li><code>add &lt;name&gt;</code>（搬移與回滾）、<code>link</code>、<code>unlink</code>、<code>remove</code>、<code>ls</code></li></ul></div>
+    <div class="card"><div class="num">M2</div><h3>GitHub 匯入</h3>
+      <ul><li>URL 解析、clone、偵測</li><li>選 skill 與 provider</li><li><code>update</code> 與本機修改偵測</li></ul></div>
+    <div class="card"><div class="num">M3</div><h3>Plugin 與 TUI</h3>
+      <ul><li>Plugin 取 skills、commands → skill、<code>sync</code></li><li>Bubble Tea 矩陣</li></ul></div>
+  </div>
+  <p class="sub" style="margin-top:16px">之後：Profile、project scope、hooks / MCP 的跨 provider 轉換。技術選型：Go + cobra + bubbletea。</p>
+</div></section>
+
+<section id="verify"><div class="wrap">
+  <h2>待驗證</h2>
+  <p class="sub">官方文件沒寫清楚、需要在 M1 實測的行為。</p>
+  <div class="scroll"><table class="tbl">
+    <tr><th>項目</th><th>影響</th></tr>
+    <tr><td>Antigravity 是否跟隨 symlink</td><td>不跟隨的話，改在 <code>skills.json</code> 加一筆指向 <code>~/.skills</code> 的絕對路徑，用 <code>include_only</code> 控制</td></tr>
+    <tr><td>Codex 在 <code>~/.agents/skills</code> 與 <code>~/.codex/skills</code> 同名時的行為</td><td><code>ls</code> 怎麼提示重複</td></tr>
+    <tr><td>其他 provider 遇到 Claude 專屬 frontmatter 是否報錯</td><td>收進 Hub 時要不要移除這些欄位</td></tr>
+    <tr><td>Antigravity slash command 的參數佔位符</td><td>commands → skill 的改寫方式（M3）</td></tr>
+  </table></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">依據 <code>DESIGN.md</code> v3 整理。Provider 路徑與格式來自 2026-11 官方文件。</div></footer>
+
+<script>
+document.querySelectorAll('.tab').forEach(function(btn){
+  btn.addEventListener('click',function(){
+    document.querySelectorAll('.tab').forEach(function(b){b.setAttribute('aria-selected','false')});
+    document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('on')});
+    btn.setAttribute('aria-selected','true');
+    document.getElementById(btn.dataset.t).classList.add('on');
+  });
+});
+</script>
+</body>
+</html>
