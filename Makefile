@@ -2,13 +2,18 @@ BINARY  := bin/skillmgr
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build test cover lint fmt tidy check clean
+.PHONY: build test test-linux cover lint fmt tidy check clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/skillmgr
 
 test:
 	go test -race ./...
+
+# Runs the suite on Linux as a non-root user (root would bypass the permission checks the tests rely on).
+test-linux:
+	docker run --rm --user 1000:1000 -e HOME=/tmp/home -e GOCACHE=/tmp/cache -e GOPATH=/tmp/go -e GOFLAGS=-buildvcs=false \
+		-v "$(CURDIR)":/src:ro -w /src golang:1.27 sh -c 'mkdir -p $$HOME && go test ./...'
 
 cover:
 	rm -rf .cover && mkdir -p .cover/binary
