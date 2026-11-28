@@ -1,0 +1,222 @@
+package gitimport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/CodeMachine0121/skill-manager/internal/adoption"
+	"github.com/CodeMachine0121/skill-manager/internal/hub"
+	"github.com/CodeMachine0121/skill-manager/internal/skill"
+)
+
+const shortCommitLength = 7
+
+// GitImportUseCase imports and refreshes skills from git repositories.
+type GitImportUseCase struct {
+	git       iGitRepositoryProxy
+	library   *hub.LibraryUseCase
+	cacheRoot string
+}
+
+// NewGitImportUseCase builds the use case; downloads are kept under cacheRoot.
+func NewGitImportUseCase(git iGitRepositoryProxy, library *hub.LibraryUseCase, cacheRoot string) *GitImportUseCase {
+	return &GitImportUseCase{git: git, library: library, cacheRoot: cacheRoot}
+}
+
+// Fetch downloads the repository and reports the skills and slash commands it offers. A repository with
+// nothing to offer is not kept.
+func (useCase *GitImportUseCase) Fetch(ctx context.Context, request FetchRequest) (ImportPreviewDto, error) {
+	reference, err := NewReferenceVo(request.Reference)
+	if err != nil {
+		return ImportPreviewDto{}, err
+	}
+	if request.Ref != "" {
+		reference.Ref = request.Ref
+	}
+	directory := filepath.Join(useCase.cacheRoot, reference.CacheKey())
+	commit, err := useCase.clone(ctx, reference.URL, reference.Ref, directory)
+	if err != nil {
+		return ImportPreviewDto{}, err
+	}
+	root := filepath.Join(directory, filepath.FromSlash(reference.Subpath))
+	if _, err := os.Stat(root); err != nil {
+		_ = os.RemoveAll(directory)
+		return ImportPreviewDto{}, fmt.Errorf("%s/%s: %w", reference.DisplayName(), reference.Subpath, ErrSubpathNotFound)
+	}
+	inspection, err := skill.NewSourceTreeDomain(root).Inspect()
+	if err != nil {
+		_ = os.RemoveAll(directory)
+		return ImportPreviewDto{}, err
+	}
+	if inspection.Kind == skill.SourceKindNone {
+		_ = os.RemoveAll(directory)
+		return ImportPreviewDto{}, fmt.Errorf("%s (looked for: %s): %w", reference.DisplayName(), strings.Join(skill.SearchedLocations, "; "), ErrNoSkillsFound)
+	}
+	preview := ImportPreviewDto{
+		Repository: reference.DisplayName(), URL: reference.URL, Ref: reference.Ref, Commit: commit,
+		Kind: inspection.Kind, Excluded: inspection.Excluded,
+	}
+	for _, found := range inspection.Skills {
+		name := found.Name
+		if document, err := skill.NewFolderDomain(found.Path).Document(); err == nil && document.HasStatedName() {
+			name = document.Name()
+		}
+		relative, _ := filepath.Rel(directory, found.Path)
+		preview.Skills = append(preview.Skills, ImportableDto{Name: name, Path: found.Path, RelativePath: filepath.ToSlash(relative)})
+	}
+	for _, command := range inspection.Commands {
+		preview.Commands = append(preview.Commands, ImportableDto{
+			Name: command.Command.GeneratedName(command.Bundle), Path: command.Path, Bundle: command.Bundle, Command: true,
+		})
+	}
+	return preview, nil
+}
+
+// Import copies the chosen skills into the library, generates skills from the chosen slash commands, and gives
+// them to the chosen assistants.
+func (useCase *GitImportUseCase) Import(ctx context.Context, request ImportRequest) (hub.ChangeReportDto, error) {
+	chosen := map[string]bool{}
+	for _, name := range request.Names {
+		chosen[name] = true
+	}
+	admissions := []hub.AdmissionVo{}
+	for _, importable := range append(append([]ImportableDto{}, request.Preview.Skills...), request.Preview.Commands...) {
+		if len(chosen) > 0 && !chosen[importable.Name] {
+			continue
+		}
+		if importable.Command {
+			admission, err := adoption.NewCandidateDomain(adoption.CandidateDto{
+				Name: importable.Name, Form: adoption.FormCommand, Path: importable.Path, Bundle: importable.Bundle,
+			}).ToAdmission(request.Assistants, request.As)
+			if err != nil {
+				return hub.ChangeReportDto{}, err
+			}
+			admissions = append(admissions, admission)
+			continue
+		}
+		admissions = append(admissions, hub.AdmissionVo{
+			Name: importable.Name, As: request.As, Source: importable.Path, Placement: hub.PlacementCopy, Assistants: request.Assistants,
+			Origin: hub.OriginVo{
+				Type: hub.OriginRepository, Repository: request.Preview.URL, Reference: request.Preview.Ref,
+				Subpath: importable.RelativePath, Commit: request.Preview.Commit,
+			},
+		})
+	}
+	return useCase.library.Admit(ctx, hub.AdmitRequest{Skills: admissions, DryRun: request.DryRun})
+}
+
+// Refresh brings imported skills up to date with their repositories. A skill the developer edited in the library
+// is kept, overwritten or reported as a conflict, according to the request's policy.
+func (useCase *GitImportUseCase) Refresh(ctx context.Context, request RefreshRequest) (RefreshReportDto, error) {
+	snapshot, err := useCase.library.Snapshot(ctx)
+	if err != nil {
+		return RefreshReportDto{}, err
+	}
+	groups := map[string][]hub.LibrarySkillDto{}
+	order := []string{}
+	for _, librarySkill := range snapshot.Skills {
+		if librarySkill.Kind != hub.KindOwned || librarySkill.Origin.Type != hub.OriginRepository {
+			continue
+		}
+		if request.Skill != "" && librarySkill.Name != request.Skill {
+			continue
+		}
+		key := librarySkill.Origin.Repository + "#" + librarySkill.Origin.Reference
+		if _, found := groups[key]; !found {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], librarySkill)
+	}
+	if request.Skill != "" && len(order) == 0 {
+		return RefreshReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNotImported)
+	}
+	report := RefreshReportDto{}
+	for _, key := range order {
+		items, err := useCase.refreshRepository(ctx, groups[key], request)
+		if err != nil {
+			return report, err
+		}
+		report.Items = append(report.Items, items...)
+	}
+	return report, nil
+}
+
+func (useCase *GitImportUseCase) refreshRepository(ctx context.Context, skills []hub.LibrarySkillDto, request RefreshRequest) ([]RefreshItemDto, error) {
+	origin := skills[0].Origin
+	reference, err := NewReferenceVo(origin.Repository)
+	if err != nil {
+		reference = ReferenceVo{URL: origin.Repository, Owner: "repository", Repository: filepath.Base(origin.Repository)}
+	}
+	directory := filepath.Join(useCase.cacheRoot, reference.CacheKey())
+	commit, cloneErr := useCase.clone(ctx, origin.Repository, origin.Reference, directory)
+	items := []RefreshItemDto{}
+	for _, librarySkill := range skills {
+		item, err := useCase.refreshSkill(ctx, librarySkill, directory, commit, cloneErr, request)
+		if err != nil {
+			return items, err
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func (useCase *GitImportUseCase) refreshSkill(ctx context.Context, librarySkill hub.LibrarySkillDto, directory, commit string,
+	cloneErr error, request RefreshRequest) (RefreshItemDto, error) {
+	name := librarySkill.Name
+	origin := librarySkill.Origin
+	switch {
+	case cloneErr != nil:
+		return RefreshItemDto{Skill: name, Status: StatusUnreachable, Message: fmt.Sprintf("%s: %v", name, cloneErr)}, nil
+	case commit == origin.Commit:
+		return RefreshItemDto{Skill: name, Status: StatusUpToDate, Message: name + " is up to date"}, nil
+	}
+	upstream := filepath.Join(directory, filepath.FromSlash(origin.Subpath))
+	if _, err := os.Stat(filepath.Join(upstream, skill.DocumentFileName)); errors.Is(err, fs.ErrNotExist) {
+		return RefreshItemDto{Skill: name, Status: StatusMissingUpstream, Message: name + " no longer exists in the repository; the library copy is kept"}, nil
+	}
+	current, err := skill.NewFolderDomain(librarySkill.Path).ContentHash()
+	if err != nil {
+		return RefreshItemDto{}, err
+	}
+	if current != origin.ContentHash && request.Policy != PolicyOverwrite {
+		changed, err := skill.NewFolderDomain(librarySkill.Path).ChangedFiles(skill.NewFolderDomain(upstream))
+		if err != nil {
+			return RefreshItemDto{}, err
+		}
+		if request.Policy == PolicyAsk {
+			return RefreshItemDto{Skill: name, Status: StatusConflict, ChangedFiles: changed,
+				Message: name + " has local edits and a newer version in the repository"}, nil
+		}
+		return RefreshItemDto{Skill: name, Status: StatusKeptLocalEdits, ChangedFiles: changed,
+			Message: name + " was skipped because it has local edits"}, nil
+	}
+	origin.Commit = commit
+	if _, err := useCase.library.Replace(ctx, hub.ReplacementRequest{Skill: name, Source: upstream, Origin: origin, DryRun: request.DryRun}); err != nil {
+		return RefreshItemDto{}, err
+	}
+	return RefreshItemDto{Skill: name, Status: StatusUpdated, Message: fmt.Sprintf("%s updated to %s", name, shortCommit(commit))}, nil
+}
+
+func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory string) (string, error) {
+	if err := os.RemoveAll(directory); err != nil {
+		return "", fmt.Errorf("clear %s: %w", directory, err)
+	}
+	commit, err := useCase.git.Clone(ctx, url, ref, directory)
+	if err != nil {
+		_ = os.RemoveAll(directory)
+		return "", err
+	}
+	return commit, nil
+}
+
+func shortCommit(commit string) string {
+	if len(commit) > shortCommitLength {
+		return commit[:shortCommitLength]
+	}
+	return commit
+}
