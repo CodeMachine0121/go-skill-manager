@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
 
 // MetadataDirectory holds skillmgr's own files inside the library; it is never a skill.

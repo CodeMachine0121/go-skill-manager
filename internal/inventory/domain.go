@@ -1,8 +1,8 @@
 package inventory
 
 import (
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
 
 // CellDomain decides one library skill's state for one assistant.

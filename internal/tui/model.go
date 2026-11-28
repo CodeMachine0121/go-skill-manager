@@ -11,10 +11,10 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/CodeMachine0121/skill-manager/internal/adoption"
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
-	"github.com/CodeMachine0121/skill-manager/internal/inventory"
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/adoption"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
 
 // The size assumed until the terminal reports its own.

@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
 
 func states(claude, codex, antigravity State) map[provider.Assistant]State {

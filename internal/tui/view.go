@@ -7,7 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/CodeMachine0121/skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
 )
 
 // Column widths. A cell holds one assistant's chip under that assistant's tile; narrow terminals get narrow cells.

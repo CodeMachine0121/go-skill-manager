@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/CodeMachine0121/skill-manager/internal/adoption"
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
-	"github.com/CodeMachine0121/skill-manager/internal/skill"
+	"github.com/CodeMachine0121/go-skill-manager/internal/adoption"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
 
 const shortCommitLength = 7

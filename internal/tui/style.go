@@ -3,8 +3,8 @@ package tui
 import (
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/CodeMachine0121/skill-manager/internal/inventory"
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
 
 // The palette: every colour adapts to light and dark terminals.

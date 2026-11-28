@@ -1,10 +1,10 @@
 package tui
 
 import (
-	"github.com/CodeMachine0121/skill-manager/internal/adoption"
-	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
-	"github.com/CodeMachine0121/skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/adoption"
+	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
 )
 
 // Dependencies are the use cases the screen drives, and the folders it shows.

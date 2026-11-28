@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
+	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
 )
 
 // GitRepositoryProxy runs the git executable.

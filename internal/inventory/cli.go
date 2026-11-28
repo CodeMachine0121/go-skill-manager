@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
-	"github.com/CodeMachine0121/skill-manager/internal/terminal"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/terminal"
 )
 
 // EmptyLibraryMessage is shown when there is nothing to list.

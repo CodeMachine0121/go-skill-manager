@@ -42,7 +42,7 @@ linters:
         - name: var-naming
     wrapcheck:
       ignore-package-globs:
-        - github.com/CodeMachine0121/skill-manager/*
+        - github.com/CodeMachine0121/go-skill-manager/*
   exclusions:
     presets:
       - std-error-handling
@@ -60,4 +60,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/CodeMachine0121/skill-manager
+        - github.com/CodeMachine0121/go-skill-manager

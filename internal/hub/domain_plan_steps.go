@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/CodeMachine0121/skill-manager/internal/skill"
+	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
 
 const (

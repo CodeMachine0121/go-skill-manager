@@ -1,8 +1,8 @@
 package adoption
 
 import (
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
-	"github.com/CodeMachine0121/skill-manager/internal/skill"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
 
 // ResolveRequest finds skills to take in: by name across assistants, every skill in a folder, or — with

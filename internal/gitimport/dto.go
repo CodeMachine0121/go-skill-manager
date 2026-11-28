@@ -1,8 +1,8 @@
 package gitimport
 
 import (
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
-	"github.com/CodeMachine0121/skill-manager/internal/skill"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
 
 // FetchRequest downloads a repository and looks for skills in it.

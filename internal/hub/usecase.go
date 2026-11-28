@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
-	"github.com/CodeMachine0121/skill-manager/internal/skill"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
 
 // LibraryUseCase is the only writer of the skill library and of assistant skill folders.

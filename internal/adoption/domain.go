@@ -3,9 +3,9 @@ package adoption
 import (
 	"path/filepath"
 
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
-	"github.com/CodeMachine0121/skill-manager/internal/skill"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
 
 // CandidateDomain decides how one candidate enters the library.

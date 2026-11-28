@@ -1,6 +1,6 @@
 package terminal
 
-import "github.com/CodeMachine0121/skill-manager/internal/provider"
+import "github.com/CodeMachine0121/go-skill-manager/internal/provider"
 
 // ChooseAssistants asks which assistants to use, with preselected ones ticked. Without a person the
 // preselection is returned.

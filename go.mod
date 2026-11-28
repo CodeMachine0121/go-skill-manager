@@ -1,4 +1,4 @@
-module github.com/CodeMachine0121/skill-manager
+module github.com/CodeMachine0121/go-skill-manager
 
 go 1.27.4
 

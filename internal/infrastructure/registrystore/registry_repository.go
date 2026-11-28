@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 )
 
 // ErrCorruptRegistry means the registry file exists but cannot be read as a registry.

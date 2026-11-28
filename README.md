@@ -21,8 +21,10 @@ Keep every AI-assistant skill **once**, in `~/.skills`, and share it with **Clau
 Requires Go 1.27+ and `git`.
 
 ```bash
-go install github.com/CodeMachine0121/skill-manager/cmd/skillmgr@latest
+go install github.com/CodeMachine0121/go-skill-manager/cmd/skillmgr@latest
 ```
+
+Or download a prebuilt binary (macOS and Linux, amd64 and arm64) from the [releases page](https://github.com/CodeMachine0121/go-skill-manager/releases), unpack it and put `skillmgr` on your `PATH`.
 
 Or from a checkout:
 

@@ -13,16 +13,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/CodeMachine0121/skill-manager/internal/adoption"
-	"github.com/CodeMachine0121/skill-manager/internal/cli"
-	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
-	"github.com/CodeMachine0121/skill-manager/internal/infrastructure/git"
-	"github.com/CodeMachine0121/skill-manager/internal/infrastructure/registrystore"
-	"github.com/CodeMachine0121/skill-manager/internal/inventory"
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
-	"github.com/CodeMachine0121/skill-manager/internal/terminal"
-	"github.com/CodeMachine0121/skill-manager/internal/tui"
+	"github.com/CodeMachine0121/go-skill-manager/internal/adoption"
+	"github.com/CodeMachine0121/go-skill-manager/internal/cli"
+	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/git"
+	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/registrystore"
+	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/terminal"
+	"github.com/CodeMachine0121/go-skill-manager/internal/tui"
 )
 
 const libraryFolder = ".skills"

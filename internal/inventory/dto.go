@@ -1,6 +1,6 @@
 package inventory
 
-import "github.com/CodeMachine0121/skill-manager/internal/provider"
+import "github.com/CodeMachine0121/go-skill-manager/internal/provider"
 
 // OverviewRequest narrows the overview.
 type OverviewRequest struct {

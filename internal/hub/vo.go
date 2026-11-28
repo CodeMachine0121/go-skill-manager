@@ -1,6 +1,6 @@
 package hub
 
-import "github.com/CodeMachine0121/skill-manager/internal/provider"
+import "github.com/CodeMachine0121/go-skill-manager/internal/provider"
 
 // Kind is how a library skill holds its content.
 type Kind string

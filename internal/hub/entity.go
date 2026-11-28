@@ -3,7 +3,7 @@ package hub
 import (
 	"sort"
 
-	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
 
 // RegistryVersion is the format version of registry.json.

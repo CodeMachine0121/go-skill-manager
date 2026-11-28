@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
+	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
 )
 
 func runGit(t *testing.T, directory string, arguments ...string) string {

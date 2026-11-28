@@ -1,6 +1,6 @@
 package hub
 
-import "github.com/CodeMachine0121/skill-manager/internal/provider"
+import "github.com/CodeMachine0121/go-skill-manager/internal/provider"
 
 // AdmitRequest takes one or more skills into the library.
 type AdmitRequest struct {

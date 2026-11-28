@@ -6,7 +6,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 )
 
 // dialogModel is a card that asks before a change is made: it shows the plan, or offers choices.

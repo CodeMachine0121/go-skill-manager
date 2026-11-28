@@ -11,9 +11,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
-	"github.com/CodeMachine0121/skill-manager/internal/hub"
-	"github.com/CodeMachine0121/skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
 )
 
 // visibleChoices is how many skills the import card lists at once, and visibleChanges how many planned changes.
