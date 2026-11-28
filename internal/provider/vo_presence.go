@@ -23,4 +23,6 @@ type PresenceVo struct {
 	Form      PresenceForm
 	// Target is the resolved folder for FormReference, and the raw link target for FormBroken.
 	Target string
+	// Link is where a reference points directly, before following further links.
+	Link string
 }

@@ -79,16 +79,19 @@ func (catalog CatalogDomain) IsBundleInstalled(path string) bool {
 	return false
 }
 
-// PointsInto reports whether presence resolves to a folder inside root (for example a connection to the skill
-// library), comparing both the literal and the resolved form of root. Only references have a target.
+// PointsInto reports whether presence is a link into root (for example a connection to the skill library). It
+// looks at where the link points directly, so a connection to a linked library skill — which leads on to a
+// project folder — still counts. Both the literal and the resolved form of root are compared.
 func (catalog CatalogDomain) PointsInto(presence PresenceVo, root string) bool {
 	roots := []string{filepath.Clean(root)}
 	if resolved, err := filepath.EvalSymlinks(root); err == nil {
 		roots = append(roots, resolved)
 	}
 	for _, candidate := range roots {
-		if strings.HasPrefix(presence.Target, candidate+string(filepath.Separator)) {
-			return true
+		for _, destination := range []string{presence.Link, presence.Target} {
+			if strings.HasPrefix(destination, candidate+string(filepath.Separator)) {
+				return true
+			}
 		}
 	}
 	return false

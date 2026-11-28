@@ -51,6 +51,7 @@ func TestCatalogDomain_Scan(t *testing.T) {
 	link(t, filepath.Join(project, "prd"), filepath.Join(home, ".claude/skills/prd"))
 	link(t, filepath.Join(project, "no-doc"), filepath.Join(home, ".claude/skills/no-doc"))
 	link(t, filepath.Join(project, "deleted"), filepath.Join(home, ".claude/skills/old-helper"))
+	link(t, "prd", filepath.Join(home, ".claude/skills/relative"))
 	resolvedProject, err := filepath.EvalSymlinks(project)
 	require.NoError(t, err)
 
@@ -59,7 +60,8 @@ func TestCatalogDomain_Scan(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []PresenceVo{
 		{Assistant: Claude, Name: "my-notes", Path: filepath.Join(home, ".claude/skills/my-notes"), Form: FormStandalone},
-		{Assistant: Claude, Name: "prd", Path: filepath.Join(home, ".claude/skills/prd"), Form: FormReference, Target: filepath.Join(resolvedProject, "prd")},
+		{Assistant: Claude, Name: "prd", Path: filepath.Join(home, ".claude/skills/prd"), Form: FormReference, Target: filepath.Join(resolvedProject, "prd"), Link: filepath.Join(project, "prd")},
+		{Assistant: Claude, Name: "relative", Path: filepath.Join(home, ".claude/skills/relative"), Form: FormReference, Target: filepath.Join(resolvedProject, "prd"), Link: filepath.Join(home, ".claude/skills/prd")},
 		{Assistant: Claude, Name: "old-helper", Path: filepath.Join(home, ".claude/skills/old-helper"), Form: FormBroken, Target: filepath.Join(project, "deleted")},
 		{Assistant: Claude, Name: "review-pr", Path: filepath.Join(home, ".claude/plugins/cache/m/tool/2.0/skills/review-pr"), Form: FormBundleInstalled},
 		{Assistant: Codex, Name: "pdf", Path: filepath.Join(home, ".agents/skills/pdf"), Form: FormStandalone},
@@ -122,4 +124,5 @@ func TestCatalogDomain_PointsInto(t *testing.T) {
 	assert.False(t, catalog.PointsInto(PresenceVo{Form: FormReference, Target: library + "-other/x"}, library))
 	assert.False(t, catalog.PointsInto(PresenceVo{Form: FormStandalone, Path: filepath.Join(library, "clarify")}, library))
 	assert.False(t, catalog.PointsInto(PresenceVo{Form: FormReference, Target: "/elsewhere/x"}, filepath.Join(home, "missing-library")))
+	assert.True(t, catalog.PointsInto(PresenceVo{Form: FormReference, Link: filepath.Join(library, "prd"), Target: "/work/sdd/skills/prd"}, library))
 }

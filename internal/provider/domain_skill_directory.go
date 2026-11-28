@@ -42,6 +42,10 @@ func (directory skillDirectoryDomain) Presences() ([]PresenceVo, error) {
 			}
 			presence.Form = FormReference
 			presence.Target = resolved
+			presence.Link, _ = os.Readlink(path)
+			if !filepath.IsAbs(presence.Link) {
+				presence.Link = filepath.Join(directory.path, presence.Link)
+			}
 		case entry.IsDir():
 			presence.Form = FormStandalone
 		default:
