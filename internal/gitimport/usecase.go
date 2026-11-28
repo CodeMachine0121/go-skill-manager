@@ -92,6 +92,9 @@ func (useCase *GitImportUseCase) Import(ctx context.Context, request ImportReque
 			if err != nil {
 				return hub.ChangeReportDto{}, err
 			}
+			admission.Origin.Repository = request.Preview.URL
+			admission.Origin.Reference = request.Preview.Ref
+			admission.Origin.Commit = request.Preview.Commit
 			admissions = append(admissions, admission)
 			continue
 		}
@@ -116,7 +119,9 @@ func (useCase *GitImportUseCase) Refresh(ctx context.Context, request RefreshReq
 	groups := map[string][]hub.LibrarySkillDto{}
 	order := []string{}
 	for _, librarySkill := range snapshot.Skills {
-		if librarySkill.Kind != hub.KindOwned || librarySkill.Origin.Type != hub.OriginRepository {
+		fromRepository := librarySkill.Kind == hub.KindOwned && librarySkill.Origin.Type == hub.OriginRepository
+		generatedFromRepository := librarySkill.Kind == hub.KindGenerated && librarySkill.Origin.Repository != ""
+		if !fromRepository && !generatedFromRepository {
 			continue
 		}
 		if request.Skill != "" && librarySkill.Name != request.Skill {
@@ -171,6 +176,9 @@ func (useCase *GitImportUseCase) refreshSkill(ctx context.Context, librarySkill 
 	case commit == origin.Commit:
 		return RefreshItemDto{Skill: name, Status: StatusUpToDate, Message: name + " is up to date"}, nil
 	}
+	if librarySkill.Kind == hub.KindGenerated {
+		return useCase.refreshGenerated(ctx, librarySkill, commit, request)
+	}
 	upstream := filepath.Join(directory, filepath.FromSlash(origin.Subpath))
 	if _, err := os.Stat(filepath.Join(upstream, skill.DocumentFileName)); errors.Is(err, fs.ErrNotExist) {
 		return RefreshItemDto{Skill: name, Status: StatusMissingUpstream, Message: name + " no longer exists in the repository; the library copy is kept"}, nil
@@ -195,19 +203,49 @@ func (useCase *GitImportUseCase) refreshSkill(ctx context.Context, librarySkill 
 	if _, err := useCase.library.Replace(ctx, hub.ReplacementRequest{Skill: name, Source: upstream, Origin: origin, DryRun: request.DryRun}); err != nil {
 		return RefreshItemDto{}, err
 	}
-	return RefreshItemDto{Skill: name, Status: StatusUpdated, Message: fmt.Sprintf("%s updated to %s", name, ShortCommit(commit))}, nil
+	return RefreshItemDto{Skill: name, Status: StatusUpdated, Message: updatedMessage(name, commit, request.DryRun)}, nil
 }
 
-func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory string) (string, error) {
-	if err := os.RemoveAll(directory); err != nil {
-		return "", fmt.Errorf("clear %s: %w", directory, err)
+// refreshGenerated rebuilds a skill made from one of the repository's slash commands, which the new download
+// has just replaced in place.
+func (useCase *GitImportUseCase) refreshGenerated(ctx context.Context, librarySkill hub.LibrarySkillDto, commit string, request RefreshRequest) (RefreshItemDto, error) {
+	name := librarySkill.Name
+	if _, err := os.Stat(librarySkill.Origin.Path); errors.Is(err, fs.ErrNotExist) {
+		return RefreshItemDto{Skill: name, Status: StatusMissingUpstream, Message: name + " no longer exists in the repository; the library copy is kept"}, nil
 	}
-	commit, err := useCase.git.Clone(ctx, url, ref, directory)
+	if _, err := useCase.library.Rebuild(ctx, hub.RebuildRequest{Skill: name, Commit: commit, DryRun: request.DryRun}); err != nil {
+		return RefreshItemDto{}, err
+	}
+	return RefreshItemDto{Skill: name, Status: StatusUpdated, Message: updatedMessage(name, commit, request.DryRun)}, nil
+}
+
+// clone downloads into a fresh folder and only then replaces the previous download, so a failed download never
+// destroys the copy that skills made from slash commands are rebuilt from.
+func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory string) (string, error) {
+	download := directory + ".download"
+	if err := os.RemoveAll(download); err != nil {
+		return "", fmt.Errorf("clear %s: %w", download, err)
+	}
+	commit, err := useCase.git.Clone(ctx, url, ref, download)
 	if err != nil {
-		_ = os.RemoveAll(directory)
+		_ = os.RemoveAll(download)
 		return "", err
 	}
+	if err := os.RemoveAll(directory); err != nil {
+		_ = os.RemoveAll(download)
+		return "", fmt.Errorf("clear %s: %w", directory, err)
+	}
+	if err := os.Rename(download, directory); err != nil {
+		return "", fmt.Errorf("replace %s: %w", directory, err)
+	}
 	return commit, nil
+}
+
+func updatedMessage(name, commit string, dryRun bool) string {
+	if dryRun {
+		return fmt.Sprintf("%s would be updated to %s", name, ShortCommit(commit))
+	}
+	return fmt.Sprintf("%s updated to %s", name, ShortCommit(commit))
 }
 
 // ShortCommit is the abbreviated form of a commit people see.

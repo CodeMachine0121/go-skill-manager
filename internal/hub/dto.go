@@ -40,6 +40,14 @@ type ReplacementRequest struct {
 	DryRun bool
 }
 
+// RebuildRequest regenerates one generated skill from its slash command.
+type RebuildRequest struct {
+	Skill string
+	// Commit is the repository commit the slash command now comes from, if any.
+	Commit string
+	DryRun bool
+}
+
 // RepairRequest rebuilds generated skills and fixes connections.
 type RepairRequest struct {
 	DryRun bool

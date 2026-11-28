@@ -214,3 +214,25 @@ func TestLibraryUseCase_SnapshotTellsWhetherConnectionsAreIntact(t *testing.T) {
 	assert.False(t, snapshot.Skills[0].Connections[1].Intact)
 	assert.False(t, snapshot.Skills[1].Connections[0].Intact)
 }
+
+func TestLibraryUseCase_Rebuild(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	commandPath := env.path("cache/repo/commands/review.md")
+	writeTree(t, env.home, map[string]string{"cache/repo/commands/review.md": "---\ndescription: New\n---\nLook.\n"})
+	writeTree(t, env.library, map[string]string{"repo--review/SKILL.md": "---\nname: repo--review\ndescription: Old\n---\nLook.\n"})
+	useRecord(env, RegistryRecord{Skills: map[string]SkillRecord{
+		"repo--review": {Kind: "generated", Origin: OriginRecord{Type: "command", Path: commandPath, Bundle: "repo", Commit: "old"}},
+		"owned":        {Kind: "owned"},
+	}})
+
+	report, err := env.useCase.Rebuild(context.Background(), RebuildRequest{Skill: "repo--review", Commit: "new"})
+	_, ownedErr := env.useCase.Rebuild(context.Background(), RebuildRequest{Skill: "owned"})
+	_, missingErr := env.useCase.Rebuild(context.Background(), RebuildRequest{Skill: "nope"})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"rebuild repo--review from " + commandPath}, report.Changes)
+	assert.Contains(t, readFile(t, filepath.Join(env.library, "repo--review/SKILL.md")), "New")
+	assert.Equal(t, "new", env.saved.Skills["repo--review"].Origin.Commit)
+	assert.ErrorIs(t, ownedErr, ErrNotGenerated)
+	assert.ErrorIs(t, missingErr, ErrNotGenerated)
+}

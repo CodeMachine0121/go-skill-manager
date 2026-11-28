@@ -333,7 +333,9 @@ func TestGitImportUseCase_RefreshOfAnUnrecognisedRepositoryAddress(t *testing.T)
 	_, err := env.hub.Admit(context.Background(), hub.AdmitRequest{Skills: []hub.AdmissionVo{{Name: "odd", Source: source, Placement: hub.PlacementCopy,
 		Origin: hub.OriginVo{Type: hub.OriginRepository, Repository: "/srv/odd repo", Commit: commitOne}}}})
 	require.NoError(t, err)
-	env.git.On("Clone", mock.Anything, "/srv/odd repo", "", filepath.Join(env.cache, "repository__odd repo")).Return(commitOne, nil).Once()
+	env.git.On("Clone", mock.Anything, "/srv/odd repo", "", filepath.Join(env.cache, "repository__odd repo.download")).Run(func(args mock.Arguments) {
+		writeTree(t, args.String(3), map[string]string{"README.md": "x"})
+	}).Return(commitOne, nil).Once()
 
 	report, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 
@@ -356,10 +358,10 @@ func TestGitImportUseCase_RefreshErrors(t *testing.T) {
 	assert.Error(t, hashErr)
 }
 
-func TestGitImportUseCase_ClearingTheDownloadFolderFails(t *testing.T) {
+func TestGitImportUseCase_ClearingALeftoverDownloadFails(t *testing.T) {
 	env := newEnvironment(t)
-	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills/locked/file": "x"})
-	locked := filepath.Join(env.cache, "vercel-labs__agent-skills", "locked")
+	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills.download/locked/file": "x"})
+	locked := filepath.Join(env.cache, "vercel-labs__agent-skills.download", "locked")
 	require.NoError(t, os.Chmod(locked, 0o555))
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 
@@ -406,4 +408,108 @@ func TestGitImportUseCase_RefreshStopsWhenUpstreamCannotBeCompared(t *testing.T)
 	_, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 
 	assert.Error(t, err)
+}
+
+func bundleRepository(command string) map[string]string {
+	return map[string]string{
+		".claude-plugin/plugin.json": `{"name":"sdd-skills"}`,
+		"skills/prd/SKILL.md":        skillFile("prd", "PRD"),
+		"commands/review.md":         command,
+	}
+}
+
+func TestGitImportUseCase_RefreshRebuildsSkillsMadeFromSlashCommands(t *testing.T) {
+	env := newEnvironment(t)
+	env.serves(t, "", commitOne, bundleRepository("---\ndescription: Review\n---\nLook.\n"))
+	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+	require.NoError(t, err)
+	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
+	require.NoError(t, err)
+	origin := env.saved(t).Skills["sdd-skills--review"].Origin
+	env.serves(t, "", commitTwo, bundleRepository("---\ndescription: Review carefully\n---\nLook.\n"))
+
+	preview2, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep, DryRun: true})
+	require.NoError(t, err)
+	env.serves(t, "", commitTwo, bundleRepository("---\ndescription: Review carefully\n---\nLook.\n"))
+	report, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
+
+	require.NoError(t, err)
+	assert.Equal(t, repositoryURL, origin.Repository)
+	assert.Equal(t, commitOne, origin.Commit)
+	assert.Equal(t, "sdd-skills--review would be updated to 2222222", preview2.Items[0].Message)
+	assert.Equal(t, []RefreshItemDto{{Skill: "sdd-skills--review", Status: StatusUpdated, Message: "sdd-skills--review updated to 2222222"}}, report.Items)
+	assert.Contains(t, readFile(t, filepath.Join(env.library, "sdd-skills--review/SKILL.md")), "Review carefully")
+	assert.Equal(t, commitTwo, env.saved(t).Skills["sdd-skills--review"].Origin.Commit)
+}
+
+func TestGitImportUseCase_RefreshOfAGeneratedSkillWhoseCommandIsGone(t *testing.T) {
+	env := newEnvironment(t)
+	env.serves(t, "", commitOne, bundleRepository("Look.\n"))
+	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+	require.NoError(t, err)
+	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
+	require.NoError(t, err)
+	env.serves(t, "", commitTwo, map[string]string{".claude-plugin/plugin.json": `{"name":"sdd-skills"}`, "skills/prd/SKILL.md": skillFile("prd", "PRD")})
+
+	report, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
+
+	require.NoError(t, err)
+	assert.Equal(t, StatusMissingUpstream, report.Items[0].Status)
+	assert.True(t, exists(filepath.Join(env.library, "sdd-skills--review/SKILL.md")))
+}
+
+func TestGitImportUseCase_AFailedDownloadKeepsThePreviousOne(t *testing.T) {
+	env := newEnvironment(t)
+	env.serves(t, "", commitOne, bundleRepository("Look.\n"))
+	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+	require.NoError(t, err)
+	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Run(func(args mock.Arguments) {
+		writeTree(t, args.String(3), map[string]string{"partial": "x"})
+	}).Return("", ErrRepositoryUnreachable).Once()
+
+	_, fetchErr := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+
+	assert.ErrorIs(t, fetchErr, ErrRepositoryUnreachable)
+	assert.True(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills/commands/review.md")))
+	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills.download")))
+}
+
+func TestGitImportUseCase_RefreshOfAGeneratedSkillThatCannotBeRebuilt(t *testing.T) {
+	env := newEnvironment(t)
+	env.serves(t, "", commitOne, bundleRepository("Look.\n"))
+	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+	require.NoError(t, err)
+	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
+	require.NoError(t, err)
+	env.serves(t, "", commitTwo, bundleRepository("v2"))
+	readOnlySkill := filepath.Join(env.library, "sdd-skills--review", "SKILL.md")
+	require.NoError(t, os.Chmod(readOnlySkill, 0o444))
+	t.Cleanup(func() { _ = os.Chmod(readOnlySkill, 0o644) })
+
+	_, refreshErr := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
+
+	assert.Error(t, refreshErr)
+}
+
+func TestGitImportUseCase_ReplacingTheDownloadFails(t *testing.T) {
+	env := newEnvironment(t)
+	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills/locked/file": "x"})
+	locked := filepath.Join(env.cache, "vercel-labs__agent-skills", "locked")
+	require.NoError(t, os.Chmod(locked, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	env.serves(t, "", commitOne, collection())
+
+	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+
+	assert.ErrorContains(t, err, "clear")
+	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills.download")))
+}
+
+func TestGitImportUseCase_ADownloadThatProducedNothingCannotReplaceThePreviousOne(t *testing.T) {
+	env := newEnvironment(t)
+	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Return(commitOne, nil).Once()
+
+	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+
+	assert.ErrorContains(t, err, "replace")
 }

@@ -202,6 +202,28 @@ func (useCase *LibraryUseCase) Replace(ctx context.Context, request ReplacementR
 	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, []string{request.Skill})
 }
 
+// Rebuild regenerates one generated skill from its slash command and records the commit it now comes from.
+func (useCase *LibraryUseCase) Rebuild(ctx context.Context, request RebuildRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	record, found := library.Skill(request.Skill)
+	if !found || Kind(record.Kind) != KindGenerated {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNotGenerated)
+	}
+	plan := &ChangePlanDomain{}
+	report := ChangeReportDto{DryRun: request.DryRun}
+	useCase.planRebuild(library, plan, &report, request.Skill, record)
+	rebuilt, _ := library.Skill(request.Skill)
+	origin := rebuilt.Origin
+	origin.Commit = request.Commit
+	library.SetOrigin(request.Skill, origin)
+	return useCase.run(ctx, plan, report, library, previous, nil)
+}
+
 // Repair rebuilds generated skills whose slash command changed, forgets skills whose folder is gone, and fixes
 // the connections skillmgr created.
 func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest) (ChangeReportDto, error) {

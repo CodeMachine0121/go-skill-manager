@@ -19,6 +19,8 @@ var (
 	ErrNothingToRestore = errors.New("the skill did not come from an assistant, so there is nowhere to return it")
 	// ErrNotOwned means the operation only applies to skills whose content lives in the library.
 	ErrNotOwned = errors.New("only skills whose content lives in the library can be replaced")
+	// ErrNotGenerated means the skill was not made from a slash command.
+	ErrNotGenerated = errors.New("the skill was not made from a slash command")
 	// ErrChangeFailed means a step failed and every completed step was undone.
 	ErrChangeFailed = errors.New("the change failed and every completed step was undone")
 	// ErrPathExists means a step would overwrite something.
