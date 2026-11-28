@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -49,7 +50,7 @@ type configurationFile struct {
 func newApplication(request applicationRequest) (*cobra.Command, error) {
 	library := filepath.Join(request.HomeDirectory, libraryFolder)
 	metadata := filepath.Join(library, hub.MetadataDirectory)
-	overrides, err := loadConfiguration(filepath.Join(metadata, "config.json"))
+	overrides, err := loadConfiguration(filepath.Join(metadata, "config.json"), request.HomeDirectory)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,8 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	return root, nil
 }
 
-func loadConfiguration(path string) (map[provider.Assistant]string, error) {
+// loadConfiguration reads assistant folder overrides; "~/" expands to home, and every folder must be absolute.
+func loadConfiguration(path, home string) (map[provider.Assistant]string, error) {
 	content, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -104,6 +106,12 @@ func loadConfiguration(path string) (map[provider.Assistant]string, error) {
 		assistant, err := provider.NewAssistant(key)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if directory == "~" || strings.HasPrefix(directory, "~/") {
+			directory = filepath.Join(home, strings.TrimPrefix(directory, "~"))
+		}
+		if !filepath.IsAbs(directory) {
+			return nil, fmt.Errorf("%s: the %s folder %q must be an absolute path or start with ~/", path, assistant.DisplayName(), directory)
 		}
 		overrides[assistant] = directory
 	}

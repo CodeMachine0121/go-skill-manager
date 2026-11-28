@@ -423,6 +423,8 @@ func TestApplication_ConfigurationErrors(t *testing.T) {
 		{name: "invalid JSON", files: map[string]string{".skills/.skillmgr/config.json": "{"}, expectedError: "is not valid JSON"},
 		{name: "unknown assistant", files: map[string]string{".skills/.skillmgr/config.json": `{"skillDirectories":{"cursor":"/x"}}`}, expectedError: "unknown assistant"},
 		{name: "unreadable", files: map[string]string{".skills/.skillmgr/config.json/x": "x"}, expectedError: "read"},
+		{name: "a relative folder", files: map[string]string{".skills/.skillmgr/config.json": `{"skillDirectories":{"codex":"codex/skills"}}`},
+			expectedError: `the Codex folder "codex/skills" must be an absolute path or start with ~/`},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -532,4 +534,16 @@ func TestApplication_AddByNameFromInsideAFolderWithThatName(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, info.IsDir(), "my-notes should be moved in as an owned skill, not linked")
 	assert.Contains(t, relative, "link beta into the library")
+}
+
+func TestApplication_ConfigurationExpandsHome(t *testing.T) {
+	s := newSession(t)
+	s.write(map[string]string{
+		".skills/.skillmgr/config.json":   `{"skillDirectories":{"codex":"~/.codex/skills"}}`,
+		".claude/skills/clarify/SKILL.md": skillFile("clarify"),
+	})
+
+	s.mustRun("", "add", "clarify", "--assistants", "codex")
+
+	assert.Equal(t, s.path(".skills/clarify"), s.linkTarget(".codex/skills/clarify"))
 }
