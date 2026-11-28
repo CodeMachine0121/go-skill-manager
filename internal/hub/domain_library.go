@@ -1,8 +1,10 @@
 package hub
 
 import (
+	"fmt"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/CodeMachine0121/skill-manager/internal/provider"
 )
@@ -27,9 +29,10 @@ func (library *LibraryDomain) SkillPath(name string) string {
 	return filepath.Join(library.root, name)
 }
 
-// TrashPath is a private place inside the library for content being removed.
+// TrashPath is a private, unique place inside the library for content being removed, so leftovers from an
+// earlier removal never block a later one.
 func (library *LibraryDomain) TrashPath(name string) string {
-	return filepath.Join(library.root, MetadataDirectory, "trash", name)
+	return filepath.Join(library.root, MetadataDirectory, "trash", fmt.Sprintf("%s-%d", name, time.Now().UnixNano()))
 }
 
 // Has reports whether the library holds skill name.

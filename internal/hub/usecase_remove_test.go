@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -78,7 +79,8 @@ func TestLibraryUseCase_RemoveDiscardsAnImportedSkill(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, exists(hubPath))
 	assert.False(t, exists(claudePath))
-	assert.False(t, exists(filepath.Join(env.library, MetadataDirectory, "trash", "react-best-practices")))
+	trash, _ := os.ReadDir(filepath.Join(env.library, MetadataDirectory, "trash"))
+	assert.Empty(t, trash)
 	assert.Empty(t, env.saved.Skills)
 	assert.Equal(t, []string{
 		"disconnect Claude Code: remove " + claudePath,
@@ -194,4 +196,42 @@ func TestLibraryUseCase_RemoveLeavesItemsItDidNotCreate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Antigravity's own", readFile(t, filepath.Join(antigravityPath, "SKILL.md")))
 	assert.False(t, exists(hubPath))
+}
+
+func TestLibraryUseCase_RestoreASkillLinkedInPlace(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	original := env.path(".claude/skills/dotfile-skill")
+	writeTree(t, original, map[string]string{"SKILL.md": completeSkill})
+	resolved, err := filepath.EvalSymlinks(original)
+	require.NoError(t, err)
+	hubPath := filepath.Join(env.library, "dotfile-skill")
+	codexPath := env.path(".agents/skills/dotfile-skill")
+	link(t, resolved, hubPath)
+	link(t, hubPath, codexPath)
+	useRecord(env, RegistryRecord{
+		Skills: map[string]SkillRecord{"dotfile-skill": {Kind: "linked", Target: resolved,
+			Origin: OriginRecord{Type: "assistant", Assistant: "claude", Path: original}}},
+		Connections: []ConnectionRecord{{Skill: "dotfile-skill", Assistant: "codex", Path: codexPath}},
+	})
+
+	report, err := env.useCase.Remove(context.Background(), RemovalRequest{Skill: "dotfile-skill", Restore: true})
+
+	require.NoError(t, err)
+	assert.Contains(t, report.Changes, "remove dotfile-skill from the library (it stays at "+original+")")
+	assert.True(t, isRealDirectory(t, original))
+	assert.False(t, exists(hubPath))
+	assert.False(t, exists(codexPath))
+}
+
+func TestLibraryUseCase_RemoveIsNotBlockedByLeftoverTrash(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	writeTree(t, env.library, map[string]string{
+		"clarify/SKILL.md": clarifySkill, ".skillmgr/trash/clarify/leftover": "x", ".skillmgr/trash/clarify-1/leftover": "x",
+	})
+	useRecord(env, libraryWithClarify())
+
+	_, err := env.useCase.Remove(context.Background(), RemovalRequest{Skill: "clarify", Confirmed: true})
+
+	require.NoError(t, err)
+	assert.False(t, exists(filepath.Join(env.library, "clarify")))
 }

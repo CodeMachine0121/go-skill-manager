@@ -138,11 +138,13 @@ func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalReques
 	}
 	skillPath := library.SkillPath(request.Skill)
 	origin := record.Origin
+	resolvedOrigin, _ := filepath.EvalSymlinks(origin.Path)
+	linkedInPlace := Kind(record.Kind) == KindLinked && origin.Path != "" && resolvedOrigin == record.Target
 	if request.Restore {
 		if origin.Type != string(OriginAssistant) || origin.Path == "" {
 			return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNothingToRestore)
 		}
-		if _, err := os.Lstat(origin.Path); err == nil && !pointsTo(origin.Path, skillPath) {
+		if _, err := os.Lstat(origin.Path); err == nil && !pointsTo(origin.Path, skillPath) && !linkedInPlace {
 			return ChangeReportDto{}, fmt.Errorf("%s: %s: %w", request.Skill, origin.Path, ErrOriginOccupied)
 		}
 	} else if Kind(record.Kind) == KindOwned && !request.Confirmed && !request.DryRun {
@@ -160,6 +162,8 @@ func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalReques
 	case statErr != nil:
 	case request.Restore && Kind(record.Kind) == KindOwned:
 		plan.Add(moveTreeStep{from: skillPath, to: origin.Path, description: fmt.Sprintf("return %s to %s", request.Skill, origin.Path)})
+	case request.Restore && linkedInPlace:
+		plan.Add(newRemoveSymlinkStep(skillPath, fmt.Sprintf("remove %s from the library (it stays at %s)", request.Skill, origin.Path)))
 	case request.Restore:
 		plan.Add(newRemoveSymlinkStep(skillPath, fmt.Sprintf("remove %s from the library", request.Skill)))
 		plan.Add(createSymlinkStep{path: origin.Path, target: record.Target, description: fmt.Sprintf("return %s to %s", request.Skill, origin.Path)})
