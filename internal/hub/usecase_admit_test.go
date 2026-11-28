@@ -253,11 +253,12 @@ func TestLibraryUseCase_AdmitUndoesEverythingWhenAStepFails(t *testing.T) {
 	writeTree(t, original, map[string]string{"SKILL.md": completeSkill})
 	writeTree(t, env.home, map[string]string{".agents": "a file where a folder should be"})
 
-	_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{{
+	report, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{{
 		Name: "my-notes", Source: original, Placement: PlacementMove, OriginAssistant: provider.Claude, OriginPath: original,
 		Assistants: []provider.Assistant{provider.Codex},
 	}}})
 
+	assert.Empty(t, report.Changes, "changes that were undone must not be reported as done")
 	assert.ErrorIs(t, err, ErrChangeFailed)
 	assert.Contains(t, err.Error(), "connect Codex")
 	assert.True(t, isRealDirectory(t, original))

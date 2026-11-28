@@ -437,6 +437,7 @@ func (useCase *LibraryUseCase) run(ctx context.Context, plan *ChangePlanDomain, 
 	}
 	plan.Add(saveRegistryStep{ctx: ctx, repository: useCase.repository, library: library, previous: previous, hashSkills: hashSkills})
 	if err := plan.Execute(); err != nil {
+		report.Changes = nil
 		return report, err
 	}
 	return report, nil
