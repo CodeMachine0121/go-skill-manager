@@ -39,15 +39,18 @@ func TestInventoryUseCase_Overview(t *testing.T) {
 		{Key: provider.Claude, DisplayName: "Claude Code"}, {Key: provider.Codex, DisplayName: "Codex"}, {Key: provider.Antigravity, DisplayName: "Antigravity"},
 	}, overview.Assistants)
 	assert.Equal(t, []RowDto{
-		{Name: "clarify", Kind: "owned", States: states(StateAvailable, StateAvailable, StateAvailable)},
-		{Name: "commit", Kind: "owned", States: states(StateAbsent, StateOwn, StateAbsent)},
-		{Name: "old-helper", Kind: "owned", States: states(StateBroken, StateAbsent, StateAbsent), Notes: []string{"its SKILL.md cannot be read"}},
+		{Name: "clarify", Kind: "owned", States: states(StateAvailable, StateAvailable, StateAvailable),
+			Path: filepath.Join(env.library, "clarify"), Description: "A skill"},
+		{Name: "commit", Kind: "owned", States: states(StateAbsent, StateOwn, StateAbsent),
+			Path: filepath.Join(env.library, "commit"), Description: "A skill"},
+		{Name: "old-helper", Kind: "owned", States: states(StateBroken, StateAbsent, StateAbsent), Notes: []string{"its SKILL.md cannot be read"},
+			Path: filepath.Join(env.library, "old-helper")},
 		{Name: "prd", Kind: "linked", States: states(StateAvailable, StateUnusable, StateAbsent),
-			Notes: []string{"mentions tool names of one assistant: Bash (Claude Code)"}},
+			Notes: []string{"mentions tool names of one assistant: Bash (Claude Code)"}, Path: env.path("sources", "prd"), Description: "Write a PRD"},
 	}, overview.Library)
 	assert.Equal(t, []RowDto{
-		{Name: "gone", States: states(StateAbsent, StateBroken, StateAbsent)},
-		{Name: "pdf", States: states(StateAbsent, StateOwn, StateAbsent)},
+		{Name: "gone", States: states(StateAbsent, StateBroken, StateAbsent), Path: env.path(".agents/skills/gone")},
+		{Name: "pdf", States: states(StateAbsent, StateOwn, StateAbsent), Path: env.path(".agents/skills/pdf"), Description: "A skill"},
 	}, overview.Unmanaged)
 }
 

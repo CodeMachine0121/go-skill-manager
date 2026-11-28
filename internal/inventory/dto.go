@@ -24,6 +24,13 @@ type RowDto struct {
 	Kind   string                       `json:"kind,omitempty"`
 	States map[provider.Assistant]State `json:"assistants"`
 	Notes  []string                     `json:"notes,omitempty"`
+	// Path is where the skill's content lives: its library folder, the folder a linked skill points at, or the
+	// assistant folder of a skill not in the library.
+	Path string `json:"path,omitempty"`
+	// Description is the description its SKILL.md states.
+	Description string `json:"description,omitempty"`
+	// Repository is the address of the repository an imported skill came from.
+	Repository string `json:"repository,omitempty"`
 }
 
 // OverviewDto is the whole overview.

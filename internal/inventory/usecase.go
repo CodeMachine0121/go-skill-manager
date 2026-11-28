@@ -55,7 +55,10 @@ func (useCase *InventoryUseCase) Overview(ctx context.Context, request OverviewR
 		}
 		row, found := unmanaged[presence.Name]
 		if !found {
-			row = RowDto{Name: presence.Name, States: map[provider.Assistant]State{}}
+			row = RowDto{Name: presence.Name, States: map[provider.Assistant]State{}, Path: presence.Path}
+			if document, err := skill.NewFolderDomain(presence.Path).Document(); err == nil {
+				row.Description = document.Description()
+			}
 			for _, assistant := range useCase.catalog.Assistants() {
 				row.States[assistant] = StateAbsent
 			}
@@ -85,12 +88,21 @@ func (useCase *InventoryUseCase) Overview(ctx context.Context, request OverviewR
 }
 
 func (useCase *InventoryUseCase) libraryRow(librarySkill hub.LibrarySkillDto, own map[provider.Assistant]map[string]provider.PresenceVo) RowDto {
-	row := RowDto{Name: librarySkill.Name, Kind: string(librarySkill.Kind), States: map[provider.Assistant]State{}}
+	row := RowDto{
+		Name: librarySkill.Name, Kind: string(librarySkill.Kind), States: map[provider.Assistant]State{},
+		Path: librarySkill.Path, Repository: librarySkill.Origin.Repository,
+	}
+	if librarySkill.Kind == hub.KindLinked && librarySkill.Target != "" {
+		row.Path = librarySkill.Target
+	}
 	document, err := skill.NewFolderDomain(librarySkill.Path).Document()
 	if err != nil {
 		row.Notes = append(row.Notes, "its SKILL.md cannot be read")
-	} else if mentions := document.MentionedForeignTools(); len(mentions) > 0 {
-		row.Notes = append(row.Notes, "mentions tool names of one assistant: "+strings.Join(mentions, ", "))
+	} else {
+		row.Description = document.Description()
+		if mentions := document.MentionedForeignTools(); len(mentions) > 0 {
+			row.Notes = append(row.Notes, "mentions tool names of one assistant: "+strings.Join(mentions, ", "))
+		}
 	}
 	for _, assistant := range useCase.catalog.Assistants() {
 		_, ownedByItself := own[assistant][librarySkill.Name]
