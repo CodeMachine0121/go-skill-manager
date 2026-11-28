@@ -21,7 +21,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "skillmgr: cannot resolve home directory:", err)
 		os.Exit(1)
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	application, err := newApplication(applicationRequest{
+		Context:       ctx,
 		Version:       version,
 		HomeDirectory: homeDirectory,
 		Input:         os.Stdin,
@@ -31,9 +33,9 @@ func main() {
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "skillmgr:", err)
+		stop()
 		os.Exit(1)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	err = application.ExecuteContext(ctx)
 	stop()
 	if err != nil {

@@ -28,6 +28,8 @@ const libraryFolder = ".skills"
 
 // applicationRequest is everything the process provides to the application.
 type applicationRequest struct {
+	// Context is cancelled when the developer interrupts (Ctrl-C).
+	Context       context.Context
 	Version       string
 	HomeDirectory string
 	Input         io.Reader
@@ -57,7 +59,7 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	adoptionUseCase := adoption.NewAdoptionUseCase(catalog, libraryUseCase)
 	gitImportUseCase := gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy(request.GitExecutable), libraryUseCase, filepath.Join(metadata, "cache"))
 	inventoryUseCase := inventory.NewInventoryUseCase(catalog, libraryUseCase)
-	prompter := terminal.NewPrompter(request.Input, request.Output, request.Interactive)
+	prompter := terminal.NewPrompter(request.Context, request.Input, request.Output, request.Interactive)
 	screen := tui.Dependencies{Inventory: inventoryUseCase, Library: libraryUseCase, Adoption: adoptionUseCase, GitImport: gitImportUseCase}
 
 	root := cli.NewRootCommand(cli.RootRequest{

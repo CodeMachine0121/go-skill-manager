@@ -33,7 +33,7 @@ func (s session) run(input string, arguments ...string) (string, error) {
 	s.t.Helper()
 	output := new(bytes.Buffer)
 	application, err := newApplication(applicationRequest{
-		Version: "test", HomeDirectory: s.home, Input: strings.NewReader(input), Output: output,
+		Context: context.Background(), Version: "test", HomeDirectory: s.home, Input: strings.NewReader(input), Output: output,
 		Interactive: input != "", GitExecutable: "git",
 	})
 	if err != nil {

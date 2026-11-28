@@ -2,9 +2,12 @@ package terminal
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,7 +30,7 @@ func TestPrompter_Select(t *testing.T) {
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			output := new(bytes.Buffer)
-			prompter := NewPrompter(strings.NewReader(testCase.input), output, testCase.interactive)
+			prompter := NewPrompter(context.Background(), strings.NewReader(testCase.input), output, testCase.interactive)
 
 			choice, err := prompter.Select("Which commit?", []string{"Claude Code", "Codex"})
 
@@ -64,7 +67,7 @@ func TestPrompter_MultiSelect(t *testing.T) {
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			output := new(bytes.Buffer)
-			prompter := NewPrompter(strings.NewReader(testCase.input), output, testCase.interactive)
+			prompter := NewPrompter(context.Background(), strings.NewReader(testCase.input), output, testCase.interactive)
 
 			chosen, err := prompter.MultiSelect("Link to:", []string{"Claude Code", "Codex", "Antigravity"}, []bool{true, false, false})
 
@@ -101,7 +104,7 @@ func TestPrompter_Confirm(t *testing.T) {
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			output := new(bytes.Buffer)
-			prompter := NewPrompter(strings.NewReader(testCase.input), output, testCase.interactive)
+			prompter := NewPrompter(context.Background(), strings.NewReader(testCase.input), output, testCase.interactive)
 
 			answer, err := prompter.Confirm("Apply?", testCase.defaultAnswer)
 
@@ -117,13 +120,13 @@ func TestPrompter_Confirm(t *testing.T) {
 }
 
 func TestPrompter_Ask(t *testing.T) {
-	answer, err := NewPrompter(strings.NewReader(" o \n"), new(bytes.Buffer), true).Ask("choose")
-	_, nobodyErr := NewPrompter(strings.NewReader(""), new(bytes.Buffer), false).Ask("choose")
+	answer, err := NewPrompter(context.Background(), strings.NewReader(" o \n"), new(bytes.Buffer), true).Ask("choose")
+	_, nobodyErr := NewPrompter(context.Background(), strings.NewReader(""), new(bytes.Buffer), false).Ask("choose")
 
 	require.NoError(t, err)
 	assert.Equal(t, "o", answer)
 	assert.ErrorIs(t, nobodyErr, ErrChoiceRequired)
-	assert.True(t, NewPrompter(strings.NewReader(""), new(bytes.Buffer), true).Interactive())
+	assert.True(t, NewPrompter(context.Background(), strings.NewReader(""), new(bytes.Buffer), true).Interactive())
 }
 
 type failingReader struct{}
@@ -131,7 +134,7 @@ type failingReader struct{}
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("broken terminal") }
 
 func TestPrompter_BrokenInput(t *testing.T) {
-	_, err := NewPrompter(failingReader{}, new(bytes.Buffer), true).Confirm("Apply?", true)
+	_, err := NewPrompter(context.Background(), failingReader{}, new(bytes.Buffer), true).Confirm("Apply?", true)
 
 	assert.ErrorIs(t, err, ErrChoiceRequired)
 }
@@ -152,4 +155,38 @@ func TestTableWriter(t *testing.T) {
 	broken := NewTableWriter(failingWriter{})
 	broken.Row("x")
 	assert.Error(t, broken.Flush())
+}
+
+func TestPrompter_InterruptWhileWaiting(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	prompter := NewPrompter(ctx, reader, new(bytes.Buffer), true)
+	answered := make(chan error, 1)
+
+	go func() {
+		_, err := prompter.Confirm("Apply?", true)
+		answered <- err
+	}()
+	cancel()
+
+	select {
+	case err := <-answered:
+		assert.ErrorIs(t, err, ErrInterrupted)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the question kept waiting after the interrupt")
+	}
+}
+
+func TestPrompter_InterruptedWhileInputIsWaitingToBeRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	prompter := NewPrompter(ctx, strings.NewReader("1\n2\n"), new(bytes.Buffer), true)
+
+	first, err := prompter.Ask("first")
+	require.NoError(t, err)
+	cancel()
+	_, interrupted := prompter.Ask("second")
+
+	assert.Equal(t, "1", first)
+	assert.ErrorIs(t, interrupted, ErrInterrupted)
 }

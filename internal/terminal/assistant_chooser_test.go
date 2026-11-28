@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestPrompter_ChooseAssistants(t *testing.T) {
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			output := new(bytes.Buffer)
-			prompter := NewPrompter(strings.NewReader(testCase.input), output, testCase.interactive)
+			prompter := NewPrompter(context.Background(), strings.NewReader(testCase.input), output, testCase.interactive)
 
 			chosen, err := prompter.ChooseAssistants("Link to:", all, []provider.Assistant{provider.Claude})
 

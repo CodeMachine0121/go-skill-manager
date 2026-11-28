@@ -2,27 +2,38 @@ package terminal
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 )
 
-// ErrChoiceRequired means a choice is needed but nobody can be asked.
-var ErrChoiceRequired = errors.New("a choice is needed but there is nobody to ask; pass it as a flag")
+var (
+	// ErrChoiceRequired means a choice is needed but nobody can be asked.
+	ErrChoiceRequired = errors.New("a choice is needed but there is nobody to ask; pass it as a flag")
+	// ErrInterrupted means the developer interrupted a question (Ctrl-C); nothing was changed.
+	ErrInterrupted = errors.New("interrupted; nothing was changed")
+)
 
 // Prompter asks the developer questions on a terminal. When nobody is at the keyboard it never blocks: questions
-// with a safe default return that default, and questions without one fail with ErrChoiceRequired.
+// with a safe default return that default, and questions without one fail with ErrChoiceRequired. A question
+// waiting for an answer ends with ErrInterrupted as soon as ctx is cancelled.
 type Prompter struct {
+	ctx         context.Context
 	reader      *bufio.Reader
 	writer      io.Writer
 	interactive bool
+	lines       chan string
+	reading     *sync.Once
 }
 
-// NewPrompter reads answers from in and writes questions to out.
-func NewPrompter(in io.Reader, out io.Writer, interactive bool) *Prompter {
-	return &Prompter{reader: bufio.NewReader(in), writer: out, interactive: interactive}
+// NewPrompter reads answers from in and writes questions to out until ctx is cancelled.
+func NewPrompter(ctx context.Context, in io.Reader, out io.Writer, interactive bool) *Prompter {
+	return &Prompter{ctx: ctx, reader: bufio.NewReader(in), writer: out, interactive: interactive,
+		lines: make(chan string), reading: new(sync.Once)}
 }
 
 // Interactive reports whether a person can answer.
@@ -113,12 +124,36 @@ func (prompter *Prompter) Ask(question string) (string, error) {
 	return prompter.readLine()
 }
 
+// readLine waits for the next answer, or for the developer to interrupt.
 func (prompter *Prompter) readLine() (string, error) {
-	line, err := prompter.reader.ReadString('\n')
-	if err != nil && (line == "" || !errors.Is(err, io.EOF)) {
-		return "", ErrChoiceRequired
+	prompter.reading.Do(func() { go prompter.readAnswers() })
+	select {
+	case <-prompter.ctx.Done():
+		return "", ErrInterrupted
+	case line, open := <-prompter.lines:
+		if !open {
+			return "", ErrChoiceRequired
+		}
+		return line, nil
 	}
-	return strings.TrimSpace(line), nil
+}
+
+// readAnswers feeds every line of input to readLine; a last line without a newline still counts.
+func (prompter *Prompter) readAnswers() {
+	defer close(prompter.lines)
+	for {
+		line, err := prompter.reader.ReadString('\n')
+		if line != "" {
+			select {
+			case prompter.lines <- strings.TrimSpace(line):
+			case <-prompter.ctx.Done():
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
 }
 
 func parseSelection(answer string, current []bool) ([]bool, bool) {
