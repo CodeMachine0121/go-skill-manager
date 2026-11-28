@@ -1,0 +1,92 @@
+package git
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
+)
+
+func runGit(t *testing.T, directory string, arguments ...string) string {
+	t.Helper()
+	command := exec.Command("git", append([]string{"-C", directory}, arguments...)...)
+	command.Env = append(os.Environ(), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com", "GIT_CONFIG_GLOBAL=/dev/null")
+	output, err := command.CombinedOutput()
+	require.NoError(t, err, string(output))
+	return string(output)
+}
+
+func newRepository(t *testing.T) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	work := filepath.Join(root, "work")
+	require.NoError(t, os.MkdirAll(filepath.Join(work, "skills", "react"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(work, "skills", "react", "SKILL.md"), []byte("---\nname: react\ndescription: React\n---\n"), 0o644))
+	runGit(t, work, "init", "--quiet", "--initial-branch=main")
+	runGit(t, work, "add", ".")
+	runGit(t, work, "commit", "--quiet", "-m", "initial")
+	runGit(t, work, "branch", "v2")
+	commit := runGit(t, work, "rev-parse", "HEAD")
+	return "file://" + work, commit[:len(commit)-1]
+}
+
+func TestGitRepositoryProxy_Clone(t *testing.T) {
+	url, commit := newRepository(t)
+	tests := []struct {
+		name string
+		ref  string
+	}{
+		{name: "default branch", ref: ""},
+		{name: "a named branch", ref: "v2"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			destination := filepath.Join(t.TempDir(), "clone")
+
+			cloned, err := NewGitRepositoryProxy("git").Clone(context.Background(), url, testCase.ref, destination)
+
+			require.NoError(t, err)
+			assert.Equal(t, commit, cloned)
+			assert.FileExists(t, filepath.Join(destination, "skills", "react", "SKILL.md"))
+		})
+	}
+}
+
+func TestGitRepositoryProxy_CloneFailures(t *testing.T) {
+	url, _ := newRepository(t)
+	tests := []struct {
+		name       string
+		executable string
+		url        string
+		ref        string
+	}{
+		{name: "a repository that does not exist", executable: "git", url: "file:///nowhere/at/all.git"},
+		{name: "a branch that does not exist", executable: "git", url: url, ref: "missing"},
+		{name: "git is not installed", executable: "/nonexistent/git", url: url},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := NewGitRepositoryProxy(testCase.executable).Clone(context.Background(), testCase.url, testCase.ref, filepath.Join(t.TempDir(), "clone"))
+
+			assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreachable)
+		})
+	}
+}
+
+func TestGitRepositoryProxy_CommitCannotBeRead(t *testing.T) {
+	url, _ := newRepository(t)
+	script := filepath.Join(t.TempDir(), "fake-git")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\ncase \"$1\" in clone) exec git \"$@\";; *) exit 3;; esac\n"), 0o755))
+
+	_, err := NewGitRepositoryProxy(script).Clone(context.Background(), url, "", filepath.Join(t.TempDir(), "clone"))
+
+	assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreachable)
+	assert.ErrorContains(t, err, "read commit")
+}
