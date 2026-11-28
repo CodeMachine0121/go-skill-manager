@@ -17,8 +17,6 @@ import (
 	"github.com/CodeMachine0121/skill-manager/internal/terminal"
 )
 
-const shortCommitLength = 7
-
 // AddDependencies is what `skillmgr add` needs.
 type AddDependencies struct {
 	Adoption      *adoption.AdoptionUseCase
@@ -129,12 +127,8 @@ func (flow addFlow) addFromRepository(ctx context.Context, reference string) err
 	if err != nil {
 		return err
 	}
-	commit := preview.Commit
-	if len(commit) > shortCommitLength {
-		commit = commit[:shortCommitLength]
-	}
 	fmt.Fprintf(flow.out, "Downloaded %s @ %s: %s · %d skills · %d slash commands\n",
-		preview.Repository, commit, preview.Kind, len(preview.Skills), len(preview.Commands))
+		preview.Repository, gitimport.ShortCommit(preview.Commit), preview.Kind, len(preview.Skills), len(preview.Commands))
 	names := []string{}
 	for _, importable := range append(append([]gitimport.ImportableDto{}, preview.Skills...), preview.Commands...) {
 		names = append(names, importable.Name)

@@ -372,8 +372,8 @@ func linkTargetOf(t *testing.T, path string) string {
 }
 
 func TestShortCommit(t *testing.T) {
-	assert.Equal(t, "abc", shortCommit("abc"))
-	assert.Equal(t, "1234567", shortCommit("123456789"))
+	assert.Equal(t, "abc", ShortCommit("abc"))
+	assert.Equal(t, "1234567", ShortCommit("123456789"))
 }
 
 func TestGitImportUseCase_RefreshStopsOnUnusableUpstream(t *testing.T) {

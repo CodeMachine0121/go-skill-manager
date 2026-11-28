@@ -195,7 +195,7 @@ func (useCase *GitImportUseCase) refreshSkill(ctx context.Context, librarySkill 
 	if _, err := useCase.library.Replace(ctx, hub.ReplacementRequest{Skill: name, Source: upstream, Origin: origin, DryRun: request.DryRun}); err != nil {
 		return RefreshItemDto{}, err
 	}
-	return RefreshItemDto{Skill: name, Status: StatusUpdated, Message: fmt.Sprintf("%s updated to %s", name, shortCommit(commit))}, nil
+	return RefreshItemDto{Skill: name, Status: StatusUpdated, Message: fmt.Sprintf("%s updated to %s", name, ShortCommit(commit))}, nil
 }
 
 func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory string) (string, error) {
@@ -210,7 +210,8 @@ func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory 
 	return commit, nil
 }
 
-func shortCommit(commit string) string {
+// ShortCommit is the abbreviated form of a commit people see.
+func ShortCommit(commit string) string {
 	if len(commit) > shortCommitLength {
 		return commit[:shortCommitLength]
 	}
