@@ -171,7 +171,7 @@ func TestLibraryUseCase_Snapshot(t *testing.T) {
 	assert.Equal(t, LibrarySnapshotDto{Root: env.library, Skills: []LibrarySkillDto{
 		{Name: "clarify", Kind: KindOwned, Path: filepath.Join(env.library, "clarify"),
 			Origin:      OriginVo{Type: OriginRepository, Repository: "https://x/y.git", Commit: "abc", ContentHash: "h"},
-			Connections: []ConnectionDto{{Assistant: provider.Codex, Path: "/home/.agents/skills/clarify"}}},
+			Connections: []ConnectionDto{{Assistant: provider.Codex, Path: "/home/.agents/skills/clarify", Intact: false}}},
 		{Name: "prd", Kind: KindLinked, Path: filepath.Join(env.library, "prd"), Target: "/work/prd",
 			Origin: OriginVo{Type: OriginFolder, Path: "/work/prd"}, Connections: []ConnectionDto{}},
 	}}, snapshot)
@@ -190,4 +190,27 @@ func TestLibraryUseCase_RepairForgetsAMissingSkillAndItsLinks(t *testing.T) {
 	_, statErr := os.Lstat(claudePath)
 	assert.Error(t, statErr)
 	assert.Empty(t, env.saved.Skills)
+}
+
+func TestLibraryUseCase_SnapshotTellsWhetherConnectionsAreIntact(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	writeTree(t, env.library, map[string]string{"clarify/SKILL.md": clarifySkill})
+	link(t, filepath.Join(env.library, "clarify"), env.path(".claude/skills/clarify"))
+	writeTree(t, env.path(".agents/skills/clarify"), map[string]string{"SKILL.md": "replaced"})
+	link(t, filepath.Join(env.library, "gone"), env.path(".claude/skills/gone"))
+	useRecord(env, RegistryRecord{
+		Skills: map[string]SkillRecord{"clarify": {Kind: "owned"}, "gone": {Kind: "owned"}},
+		Connections: []ConnectionRecord{
+			{Skill: "clarify", Assistant: "claude", Path: env.path(".claude/skills/clarify")},
+			{Skill: "clarify", Assistant: "codex", Path: env.path(".agents/skills/clarify")},
+			{Skill: "gone", Assistant: "claude", Path: env.path(".claude/skills/gone")},
+		},
+	})
+
+	snapshot, err := env.useCase.Snapshot(context.Background())
+
+	require.NoError(t, err)
+	assert.True(t, snapshot.Skills[0].Connections[0].Intact)
+	assert.False(t, snapshot.Skills[0].Connections[1].Intact)
+	assert.False(t, snapshot.Skills[1].Connections[0].Intact)
 }

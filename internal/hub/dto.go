@@ -63,6 +63,8 @@ type ChangeReportDto struct {
 type ConnectionDto struct {
 	Assistant provider.Assistant
 	Path      string
+	// Intact means the connection still leads to the skill's folder in the library.
+	Intact bool
 }
 
 // LibrarySkillDto is one library skill.

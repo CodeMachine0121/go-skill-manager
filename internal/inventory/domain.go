@@ -1,8 +1,6 @@
 package inventory
 
 import (
-	"os"
-
 	"github.com/CodeMachine0121/skill-manager/internal/hub"
 	"github.com/CodeMachine0121/skill-manager/internal/provider"
 )
@@ -29,11 +27,7 @@ func (cell CellDomain) State() State {
 		if connection.Assistant != cell.assistant {
 			continue
 		}
-		target, err := os.Readlink(connection.Path)
-		if err != nil || target != cell.skill.Path {
-			return StateBroken
-		}
-		if _, err := os.Stat(cell.skill.Path); err != nil {
+		if !connection.Intact {
 			return StateBroken
 		}
 		if unreadable {

@@ -262,7 +262,11 @@ func (useCase *LibraryUseCase) Snapshot(ctx context.Context) (LibrarySnapshotDto
 		record, _ := library.Skill(name)
 		connections := []ConnectionDto{}
 		for _, connection := range library.ConnectionsOf(name) {
-			connections = append(connections, ConnectionDto{Assistant: provider.Assistant(connection.Assistant), Path: connection.Path})
+			_, statErr := os.Stat(library.SkillPath(name))
+			connections = append(connections, ConnectionDto{
+				Assistant: provider.Assistant(connection.Assistant), Path: connection.Path,
+				Intact: statErr == nil && pointsTo(connection.Path, library.SkillPath(name)),
+			})
 		}
 		snapshot.Skills = append(snapshot.Skills, LibrarySkillDto{
 			Name:        name,
