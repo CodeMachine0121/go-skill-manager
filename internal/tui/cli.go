@@ -23,7 +23,8 @@ func Run(ctx context.Context, dependencies Dependencies, input io.Reader, output
 var ErrNoTerminal = errors.New("the interactive screen needs a terminal; use skillmgr ls instead")
 
 // NewScreenCommand builds `skillmgr tui`; interactive reports whether a terminal is attached, and screen is the
-// terminal output the screen draws on (unaltered, because the layout uses fixed column widths).
+// terminal output the screen draws on (unaltered, because the screen measures what it draws and abbreviates paths
+// itself).
 func NewScreenCommand(dependencies Dependencies, interactive bool, screen io.Writer) *cobra.Command {
 	return &cobra.Command{
 		Use:   "tui",

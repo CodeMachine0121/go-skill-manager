@@ -56,7 +56,7 @@ Run `skillmgr` with no arguments in a terminal to open the interactive screen.
 
 | Command | What it does |
 |---|---|
-| `skillmgr` / `skillmgr tui` | Interactive overview. `space` gives/takes away a skill, `enter` takes one in, `/` filters, `g` imports a repository (with a preview), `q` quits. |
+| `skillmgr` / `skillmgr tui` | Interactive overview: assistant tiles over a skills matrix, the selected skill opened in place. `space` links/unlinks a cell, `a`/`u` link/unlink everywhere, `enter` adopts a skill (after showing the plan), `g` opens the import wizard, `/` filters, `f` cycles what is shown, `?` lists every key, `q` quits. |
 | `skillmgr ls` | Skills × assistants table. `--missing codex`, `--assistant codex`, `--unmanaged`, `--json`. |
 | `skillmgr add <name>` | Take in a skill an assistant already has. `--from <assistant>` when several have that name. |
 | `skillmgr add ./folder` | Take in the skills and slash commands in a folder (written as `./dir`, `/path` or `~/path`). They stay where they are. |

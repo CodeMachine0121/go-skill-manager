@@ -7,26 +7,75 @@ import (
 	"github.com/CodeMachine0121/skill-manager/internal/inventory"
 )
 
-// Dependencies are the use cases the screen drives.
+// Dependencies are the use cases the screen drives, and the folders it shows.
 type Dependencies struct {
 	Inventory *inventory.InventoryUseCase
 	Library   *hub.LibraryUseCase
 	Adoption  *adoption.AdoptionUseCase
 	GitImport *gitimport.GitImportUseCase
+	// HomeDirectory is shown as ~ in paths.
+	HomeDirectory string
+	// LibraryDirectory is the hub folder named in the title bar.
+	LibraryDirectory string
 }
 
-type mode int
+// showing narrows the rows beyond the typed filter; f cycles through the values in order.
+type showing int
 
 const (
-	modeBrowse mode = iota
-	modeFilter
-	modeImport
-	modeConfirmImport
+	showingAll showing = iota
+	showingAttention
+	showingMissing
+	showingCount
 )
+
+// tone colours a status message.
+type tone int
+
+const (
+	toneInfo tone = iota
+	toneSuccess
+	toneError
+)
+
+type statusVo struct {
+	text string
+	tone tone
+}
 
 type rowVo struct {
 	inLibrary bool
 	row       inventory.RowDto
+}
+
+// needsAttention reports whether an assistant cannot use the skill as intended, or the skill has notes.
+func (row rowVo) needsAttention() bool {
+	for _, state := range row.row.States {
+		if state == inventory.StateUnusable || state == inventory.StateBroken {
+			return true
+		}
+	}
+	return len(row.row.Notes) > 0
+}
+
+type importStep int
+
+const (
+	stepRepository importStep = iota
+	stepSkills
+	stepAssistants
+	stepReview
+)
+
+type importItemVo struct {
+	item      gitimport.ImportableDto
+	chosen    bool
+	inLibrary bool
+}
+
+type assistantChoiceVo struct {
+	assistant inventory.AssistantDto
+	chosen    bool
 }
 
 type overviewMsg struct {
@@ -35,10 +84,28 @@ type overviewMsg struct {
 }
 
 type actionMsg struct {
-	status string
+	status statusVo
+}
+
+type resolvedMsg struct {
+	resolution adoption.ResolutionDto
+	err        error
+}
+
+// plannedMsg carries the preview of a change; apply makes it for real.
+type plannedMsg struct {
+	title  string
+	report hub.ChangeReportDto
+	err    error
+	apply  func() (hub.ChangeReportDto, error)
 }
 
 type fetchedMsg struct {
 	preview gitimport.ImportPreviewDto
 	err     error
+}
+
+type importPlannedMsg struct {
+	report hub.ChangeReportDto
+	err    error
 }

@@ -118,6 +118,8 @@ Before adding an unexported function or method:
 
 Extract only to remove duplication or because the behaviour belongs to another type. "This function is long" means a type is missing, not that a helper is.
 
+**Exception — screen regions in `tui/`.** A screen's `View` may be split into one method per visible region (title bar, tiles, rows, status line, key line, cards), even when each has a single caller. A region is a named part of the screen the user can point at, not a helper: inlining them all would turn `View` into one function hundreds of lines long, with no type to move the behaviour to. Anything below region level (a formatting step, a calculation) still follows the table above.
+
 ## `utilities/`
 
 The only place a helper package may live, and only for purely technical code that passes every test in [code-style.md](code-style.md#no-helper-packages). It is expected to stay empty.

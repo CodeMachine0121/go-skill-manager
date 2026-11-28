@@ -327,25 +327,30 @@ Link to:  <span class="c-ok">[x]</span> Claude  [ ] Codex  <span class="c-ok">[x
     <div>
       <h3>在矩陣上直接操作</h3>
       <ol class="steps">
-        <li>直接輸入 <code>skillmgr</code> 就開啟。</li>
-        <li>在 provider 格子上按空白鍵：建立或移除連結。</li>
-        <li>在「not in hub」的 skill 上按 Enter：收進 Hub。</li>
-        <li>按 <code>g</code> 輸入 GitHub repo 匯入。</li>
+        <li>直接輸入 <code>skillmgr</code> 就開啟；上方三張 provider 卡片就是欄位標題。</li>
+        <li>選中的 skill 直接在該列下方展開：路徑、description、每個 provider 的狀態與原因。</li>
+        <li>空白鍵建立或移除連結；<code>a</code> / <code>u</code> 一次處理所有 provider。</li>
+        <li>在「not in hub」的 skill 上按 Enter：先看計畫，按 <code>y</code> 才收進 Hub。</li>
+        <li>按 <code>g</code> 開啟匯入精靈：選 repo → 勾選 skill → 勾選 provider → 確認計畫。</li>
       </ol>
     </div>
-    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre> <b>skillmgr</b>  ~/.skills  4 skills  │  / filter  a add  q quit
-──────────────────────────────────────────────────────────────
- SKILL                   KIND        CLAUDE   CODEX   AGY
- clarify                 owned       <span class="c-ok">✓</span>        <span class="c-ok">✓</span>       <span class="c-ok">✓</span>
-<span class="sel"> prd                     linked      ✓        ⚠       ·      </span>
- react-best-practices    owned       <span class="c-ok">✓</span>        <span class="c-d">·</span>       <span class="c-ok">✓</span>
- <span class="c-d">── not in hub ──</span>
- my-notes                            ●        <span class="c-d">·</span>       <span class="c-d">·</span>
-──────────────────────────────────────────────────────────────
- prd → ~/workspace/.../sdd-skills/skills/prd
-  <span class="c-w">codex: frontmatter has no 'name' (edit source)</span>
-──────────────────────────────────────────────────────────────
-<span class="c-d"> [space] link/unlink  [←→] column  [enter] add  [g] GitHub</span></pre></div>
+    <div class="term"><div class="bar"><i></i><i></i><i></i></div><pre> <b>◆ skillmgr</b>  <span class="c-d">~/.skills</span>          <span class="c-ok">4 in hub</span>  2 not in hub  <span class="c-w">1 need attention</span>
+
+                         <span class="c-d">▄▄▄▄▄▄▄▄▄▄▄ ▄▄▄▄▄▄▄▄▄▄▄ ▄▄▄▄▄▄▄▄▄▄▄</span>
+                          <b>Claude Code</b>  Codex       Antigravity
+                          3/4 ████░   2/4 ███░░   2/4 ███░░
+                         <span class="c-d">▀▀▀▀▀▀▀▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀</span>
+<span class="c-d"> IN HUB · 4</span>
+ clarify          owned      <span class="c-ok">✓</span>           <span class="c-ok">✓</span>           <span class="c-ok">✓</span>
+<span class="sel">▌prd              linked     ✓           ⚠           ·    </span>
+<span class="sel">▌  ~/workspace/…/prd         linked      can't read  not linked</span>
+<span class="sel">▌  Write a PRD                           can't link             </span>
+ react-best-pr…   owned      <span class="c-ok">✓</span>           <span class="c-d">·</span>           <span class="c-ok">✓</span>
+
+<span class="c-d"> NOT IN HUB · 2   enter adopts one into the hub</span>
+ my-notes                    ●           <span class="c-d">·</span>           <span class="c-d">·</span>
+
+<span class="c-d"> a link all  u unlink all  ←→ assistant  / filter  g import  ? help</span></pre></div>
   </div>
 
   <div class="panel" id="u7">

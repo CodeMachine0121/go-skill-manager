@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -43,46 +45,53 @@ func newScreen(t *testing.T, files map[string]string) *screen {
 	catalog := provider.NewCatalogDomain(home, nil)
 	libraryUseCase := hub.NewLibraryUseCase(registry, catalog, library)
 	deps := Dependencies{
-		Inventory: inventory.NewInventoryUseCase(catalog, libraryUseCase),
-		Library:   libraryUseCase,
-		Adoption:  adoption.NewAdoptionUseCase(catalog, libraryUseCase),
-		GitImport: gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy("git"), libraryUseCase, filepath.Join(library, hub.MetadataDirectory, "cache")),
+		Inventory:        inventory.NewInventoryUseCase(catalog, libraryUseCase),
+		Library:          libraryUseCase,
+		Adoption:         adoption.NewAdoptionUseCase(catalog, libraryUseCase),
+		GitImport:        gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy("git"), libraryUseCase, filepath.Join(library, hub.MetadataDirectory, "cache")),
+		HomeDirectory:    home,
+		LibraryDirectory: library,
 	}
 	s := &screen{t: t, home: home, deps: deps, model: NewModel(context.Background(), deps)}
 	s.settle(s.model.Init())
 	return s
 }
 
-// settle runs commands and feeds their messages back until nothing is left to do.
+// settle runs commands, batches included, and feeds their messages back until nothing is left to do.
 func (s *screen) settle(command tea.Cmd) {
-	for command != nil {
-		message := command()
-		if message == nil {
-			return
-		}
-		s.model, command = s.model.Update(message)
+	if command == nil {
+		return
 	}
+	message := command()
+	if batch, ok := message.(tea.BatchMsg); ok {
+		for _, inner := range batch {
+			s.settle(inner)
+		}
+		return
+	}
+	if message == nil {
+		return
+	}
+	var next tea.Cmd
+	s.model, next = s.model.Update(message)
+	s.settle(next)
+}
+
+func (s *screen) resize(width, height int) {
+	s.settle(func() tea.Msg { return tea.WindowSizeMsg{Width: width, Height: height} })
 }
 
 func (s *screen) press(keys ...string) {
+	named := map[string]tea.KeyMsg{
+		"enter": {Type: tea.KeyEnter}, "esc": {Type: tea.KeyEsc}, "backspace": {Type: tea.KeyBackspace},
+		"space": {Type: tea.KeySpace, Runes: []rune(" ")}, "up": {Type: tea.KeyUp}, "down": {Type: tea.KeyDown},
+		"left": {Type: tea.KeyLeft}, "right": {Type: tea.KeyRight}, "tab": {Type: tea.KeyTab}, "shift+tab": {Type: tea.KeyShiftTab},
+		"pgdown": {Type: tea.KeyPgDown}, "pgup": {Type: tea.KeyPgUp}, "home": {Type: tea.KeyHome}, "end": {Type: tea.KeyEnd},
+		"ctrl+c": {Type: tea.KeyCtrlC},
+	}
 	for _, key := range keys {
-		var message tea.KeyMsg
-		switch key {
-		case "enter":
-			message = tea.KeyMsg{Type: tea.KeyEnter}
-		case "esc":
-			message = tea.KeyMsg{Type: tea.KeyEsc}
-		case "backspace":
-			message = tea.KeyMsg{Type: tea.KeyBackspace}
-		case "space":
-			message = tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")}
-		case "up", "down", "left", "right":
-			message = map[string]tea.KeyMsg{
-				"up": {Type: tea.KeyUp}, "down": {Type: tea.KeyDown}, "left": {Type: tea.KeyLeft}, "right": {Type: tea.KeyRight},
-			}[key]
-		case "tab":
-			message = tea.KeyMsg{Type: tea.KeyTab}
-		default:
+		message, found := named[key]
+		if !found {
 			message = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
 		}
 		var command tea.Cmd
@@ -91,20 +100,32 @@ func (s *screen) press(keys ...string) {
 	}
 }
 
-func (s *screen) view() string {
-	return s.model.View()
+func (s *screen) typeText(text string) {
+	for _, character := range text {
+		s.press(string(character))
+	}
 }
 
-func (s *screen) admit(name string) {
+// view is what the terminal shows, without colours.
+func (s *screen) view() string {
+	return ansi.Strip(s.model.View())
+}
+
+func (s *screen) admit(name string, assistants ...provider.Assistant) {
+	s.t.Helper()
+	s.admitContent(name, skillFile(name), hub.PlacementCopy, assistants...)
+}
+
+func (s *screen) admitContent(name, content string, placement hub.Placement, assistants ...provider.Assistant) {
 	s.t.Helper()
 	source := filepath.Join(s.home, "sources", name)
 	require.NoError(s.t, os.MkdirAll(source, 0o755))
-	require.NoError(s.t, os.WriteFile(filepath.Join(source, "SKILL.md"), []byte(skillFile(name)), 0o644))
+	require.NoError(s.t, os.WriteFile(filepath.Join(source, "SKILL.md"), []byte(content), 0o644))
 	_, err := s.deps.Library.Admit(context.Background(), hub.AdmitRequest{Skills: []hub.AdmissionVo{{
-		Name: name, Source: source, Placement: hub.PlacementCopy,
+		Name: name, Source: source, Placement: placement, Assistants: assistants,
 	}}})
 	require.NoError(s.t, err)
-	s.settle(s.model.Init())
+	s.press("r")
 }
 
 func (s *screen) exists(path string) bool {
@@ -113,176 +134,405 @@ func (s *screen) exists(path string) bool {
 }
 
 func skillFile(name string) string {
-	return "---\nname: " + name + "\ndescription: A skill\n---\nBody\n"
+	return "---\nname: " + name + "\ndescription: Helps with " + name + "\n---\nBody\n"
 }
 
-func TestScreen_LoadingIsNotShownAsEmpty(t *testing.T) {
-	model := NewModel(context.Background(), Dependencies{})
-
-	assert.Contains(t, model.View(), "Loading…")
-	assert.NotContains(t, model.View(), inventory.EmptyLibraryMessage)
-}
-
-func TestScreen_EmptyLibrary(t *testing.T) {
-	s := newScreen(t, nil)
-
-	s.press("space", "enter")
-
-	assert.Contains(t, s.view(), inventory.EmptyLibraryMessage)
-	assert.Contains(t, s.view(), "CLAUDE")
-}
-
-func TestScreen_ToggleGivesAndTakesAway(t *testing.T) {
-	s := newScreen(t, nil)
-	s.admit("clarify")
-
-	s.press("right", "space")
-	given := s.exists(".agents/skills/clarify")
-	viewAfterGiving := s.view()
-	s.press("space")
-
-	assert.True(t, given)
-	assert.Contains(t, viewAfterGiving, "connect Codex")
-	assert.Contains(t, viewAfterGiving, "[✓]")
-	assert.False(t, s.exists(".agents/skills/clarify"))
-	assert.Contains(t, s.view(), "disconnect Codex")
-}
-
-func TestScreen_TakeInFromTheScreen(t *testing.T) {
-	s := newScreen(t, map[string]string{".claude/skills/my-notes/SKILL.md": skillFile("my-notes")})
-	before := s.view()
-
-	s.press("space")
-	refused := s.view()
-	s.press("enter")
-	after := s.view()
-	s.press("enter")
-
-	assert.Contains(t, before, "── not in library ──")
-	assert.Contains(t, refused, "my-notes is not in the library; press enter to take it in first")
-	assert.Contains(t, after, "move ")
-	assert.NotContains(t, after, "── not in library ──")
-	assert.True(t, s.exists(".skills/my-notes"))
-	assert.Contains(t, s.view(), "my-notes is already in the library")
-}
-
-func TestScreen_TakeInWhenSeveralAssistantsHaveTheName(t *testing.T) {
-	s := newScreen(t, map[string]string{
-		".claude/skills/commit/SKILL.md": skillFile("commit"), ".agents/skills/commit/SKILL.md": skillFile("commit"),
-	})
-
-	s.press("enter")
-
-	assert.Contains(t, s.view(), "Error: several assistants have commit; run `skillmgr add commit` to choose one")
-}
-
-func TestScreen_AnAssistantsOwnSkillIsLeftAlone(t *testing.T) {
-	s := newScreen(t, map[string]string{".agents/skills/clarify/SKILL.md": skillFile("clarify")})
-	s.admit("clarify")
-
-	s.press("right", "space")
-
-	assert.Contains(t, s.view(), "Codex has its own clarify; it is left alone")
-	info, err := os.Lstat(filepath.Join(s.home, ".agents/skills/clarify"))
-	require.NoError(t, err)
-	assert.True(t, info.IsDir())
-}
-
-func TestScreen_Filter(t *testing.T) {
-	s := newScreen(t, nil)
-	s.admit("clarify")
-	s.admit("commit")
-	s.admit("prd")
-
-	s.press("/", "c", "x", "backspace", "enter")
-	filtered := s.view()
-	s.press("esc")
-	cleared := s.view()
-	s.press("/", "p", "esc")
-
-	assert.Contains(t, filtered, "clarify")
-	assert.Contains(t, filtered, "commit")
-	assert.NotContains(t, filtered, ">prd")
-	assert.NotContains(t, filtered, " prd ")
-	assert.Contains(t, filtered, "filter: c  (esc clears)")
-	assert.Contains(t, cleared, "prd")
-	assert.Contains(t, s.view(), "prd")
-}
-
-func TestScreen_Navigation(t *testing.T) {
-	s := newScreen(t, nil)
-	s.admit("alpha")
-	s.admit("beta")
-
-	s.press("down", "down", "j")
-	atBottom := s.view()
-	s.press("up", "k", "k")
-	atTop := s.view()
-	s.press("right", "l", "l", "l")
-	atRight := s.model.(Model).column
-	s.press("left", "h", "h", "h")
-	atLeft := s.model.(Model).column
-	s.press("tab")
-
-	assert.Contains(t, atBottom, ">beta")
-	assert.Contains(t, atTop, ">alpha")
-	assert.Equal(t, 2, atRight)
-	assert.Equal(t, 0, atLeft)
-}
-
-func TestScreen_ImportFromARepository(t *testing.T) {
+// newRepository makes a local git repository holding the given skills.
+func newRepository(t *testing.T, names ...string) string {
+	t.Helper()
 	work := filepath.Join(t.TempDir(), "team", "skills")
-	require.NoError(t, os.MkdirAll(filepath.Join(work, "skills", "react"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(work, "skills", "react", "SKILL.md"), []byte(skillFile("react")), 0o644))
+	for _, name := range names {
+		require.NoError(t, os.MkdirAll(filepath.Join(work, "skills", name), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(work, "skills", name, "SKILL.md"), []byte(skillFile(name)), 0o644))
+	}
 	for _, arguments := range [][]string{{"init", "--quiet"}, {"add", "."}, {"commit", "--quiet", "-m", "initial"}} {
 		command := exec.Command("git", append([]string{"-C", work}, arguments...)...)
 		command.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@e", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@e", "GIT_CONFIG_GLOBAL=/dev/null")
 		output, err := command.CombinedOutput()
 		require.NoError(t, err, string(output))
 	}
-	s := newScreen(t, nil)
-
-	s.press("g", "x", "backspace")
-	typing := s.view()
-	s.press("esc", "g")
-	for _, character := range "file://" + work {
-		s.press(string(character))
-	}
-	s.press("enter")
-	asked := s.view()
-	importedBeforeAnswer := s.exists(".skills/react")
-	s.press("y")
-	imported := s.exists(".skills/react")
-	s.press("g")
-	for _, character := range "file://" + work {
-		s.press(string(character))
-	}
-	s.press("enter", "n")
-	cancelled := s.view()
-	s.press("g", "n", "o", "/", "w", "h", "e", "r", "e", "enter")
-
-	assert.Contains(t, typing, "import from (owner/repo or address): ▏")
-	assert.Contains(t, asked, "Import 1 skills and 0 slash commands from team/skills? Nothing is given to any assistant yet. [y/N]")
-	assert.False(t, importedBeforeAnswer)
-	assert.True(t, imported)
-	assert.Contains(t, cancelled, "Import cancelled; nothing changed")
-	assert.Contains(t, s.view(), "Error: ")
+	return work
 }
 
-func TestScreen_ShowsNotesAndLoadErrors(t *testing.T) {
-	s := newScreen(t, nil)
-	source := filepath.Join(s.home, "sources", "prd")
-	require.NoError(t, os.MkdirAll(source, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(source, "SKILL.md"), []byte("---\nname: prd\ndescription: d\n---\nUse Bash.\n"), 0o644))
-	_, err := s.deps.Library.Admit(context.Background(), hub.AdmitRequest{Skills: []hub.AdmissionVo{{Name: "prd", Source: source, Placement: hub.PlacementLink}}})
-	require.NoError(t, err)
-	s.settle(s.model.Init())
-	withNote := s.view()
-	require.NoError(t, os.WriteFile(filepath.Join(s.home, ".skills/.skillmgr/registry.json"), []byte("{broken"), 0o644))
-	s.settle(s.model.Init())
+func TestScreen_LoadingIsNotShownAsEmpty(t *testing.T) {
+	model := NewModel(context.Background(), Dependencies{})
 
-	assert.Contains(t, withNote, "note: mentions tool names of one assistant: Bash (Claude Code)")
-	assert.Contains(t, s.view(), "Error: ")
+	view := ansi.Strip(model.View())
+
+	assert.Contains(t, view, "Loading…")
+	assert.NotContains(t, view, inventory.EmptyLibraryMessage)
+}
+
+func TestScreen_EmptyHub(t *testing.T) {
+	s := newScreen(t, nil)
+
+	s.press("space", "enter", "a", "u")
+
+	assert.Contains(t, s.view(), "The library is empty.")
+	assert.Contains(t, s.view(), "Claude Code")
+}
+
+func TestScreen_TitleAndTilesSummariseTheHub(t *testing.T) {
+	s := newScreen(t, map[string]string{".claude/skills/my-notes/SKILL.md": skillFile("my-notes")})
+	s.admit("clarify", provider.Claude, provider.Codex)
+	s.admitContent("prd", "---\ndescription: d\n---\n", hub.PlacementLink)
+
+	view := s.view()
+
+	assert.Contains(t, view, "2 in hub")
+	assert.Contains(t, view, "1 not in hub")
+	assert.Contains(t, view, "1 need attention")
+	assert.Contains(t, view, "~/.skills")
+	assert.Regexp(t, `Claude Code\s+Codex\s+Antigravity`, view)
+	assert.Regexp(t, `1/2 \S+\s+1/2 \S+\s+0/2`, view)
+	assert.Contains(t, view, "IN HUB · 2")
+	assert.Contains(t, view, "NOT IN HUB · 1")
+}
+
+func TestScreen_SpaceLinksAndUnlinksTheHighlightedCell(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("clarify")
+
+	s.press("right", "space")
+	linked := s.exists(".agents/skills/clarify")
+	afterLinking := s.view()
+	s.press("space")
+
+	assert.True(t, linked)
+	assert.Contains(t, afterLinking, "✓ connect Codex")
+	assert.False(t, s.exists(".agents/skills/clarify"))
+	assert.Contains(t, s.view(), "✓ disconnect Codex")
+}
+
+func TestScreen_TheSelectedSkillOpensItsDetails(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("alpha", provider.Claude)
+	s.admit("beta")
+
+	s.press("right")
+	view := s.view()
+
+	assert.Contains(t, view, "▌alpha")
+	assert.Contains(t, view, "~/.skills/alpha")
+	assert.Contains(t, view, "Helps with alpha")
+	assert.Regexp(t, `linked\s+not linked\s+not linked`, view)
+	assert.Contains(t, view, "space link")
+	assert.NotContains(t, view, "Helps with beta")
+}
+
+func TestScreen_LinkEverywhereAndUnlinkEverywhereAfterAsking(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("clarify", provider.Claude)
+
+	s.press("a")
+	everywhere := s.exists(".agents/skills/clarify")
+	s.press("u")
+	asked := s.view()
+	stillLinked := s.exists(".claude/skills/clarify")
+	s.press("esc")
+	cancelled := s.view()
+	s.press("u", "y")
+
+	assert.True(t, everywhere)
+	assert.Contains(t, asked, "Unlink clarify from 3 assistants?")
+	assert.Contains(t, asked, "disconnect Claude Code")
+	assert.True(t, stillLinked)
+	assert.Contains(t, cancelled, "Cancelled; nothing changed")
+	assert.False(t, s.exists(".claude/skills/clarify"))
+	assert.False(t, s.exists(".agents/skills/clarify"))
+	s.press("u")
+	assert.Contains(t, s.view(), "clarify is not linked anywhere")
+}
+
+func TestScreen_AdoptShowsThePlanBeforeMovingAnything(t *testing.T) {
+	s := newScreen(t, map[string]string{".claude/skills/my-notes/SKILL.md": skillFile("my-notes")})
+
+	s.press("space")
+	refused := s.view()
+	s.press("enter")
+	asked := s.view()
+	movedBeforeAnswer := s.exists(".skills/my-notes")
+	s.press("y")
+
+	assert.Contains(t, refused, "my-notes is not in the hub yet; press enter to adopt it first")
+	assert.Contains(t, asked, "Adopt my-notes into the hub?")
+	assert.Contains(t, asked, "move ~/.claude/skills/my-notes")
+	assert.False(t, movedBeforeAnswer)
+	assert.True(t, s.exists(".skills/my-notes"))
+	assert.Contains(t, s.view(), "IN HUB · 1")
+	assert.NotContains(t, s.view(), "NOT IN HUB")
+	s.press("enter")
+	assert.Contains(t, s.view(), "my-notes is already in the hub")
+}
+
+func TestScreen_AdoptWhenSeveralAssistantsHaveTheSkill(t *testing.T) {
+	s := newScreen(t, map[string]string{
+		".claude/skills/commit/SKILL.md": skillFile("commit"), ".agents/skills/commit/SKILL.md": skillFile("commit"),
+	})
+
+	s.press("enter")
+	choosing := s.view()
+	s.press("y")
+	ignoredY := s.view()
+	s.press("down", "enter")
+	planned := s.view()
+	s.press("y")
+
+	assert.Contains(t, choosing, "Several assistants have commit")
+	assert.Contains(t, choosing, "▸ Claude Code")
+	assert.Contains(t, ignoredY, "Several assistants have commit")
+	assert.Contains(t, planned, "move ~/.agents/skills/commit")
+	assert.True(t, s.exists(".skills/commit"))
+	info, err := os.Lstat(filepath.Join(s.home, ".claude/skills/commit"))
+	require.NoError(t, err)
+	assert.True(t, info.IsDir())
+}
+
+func TestScreen_AnAssistantsOwnSkillIsLeftAlone(t *testing.T) {
+	s := newScreen(t, map[string]string{".agents/skills/clarify/SKILL.md": skillFile("clarify")})
+	s.admit("clarify")
+
+	s.press("right")
+	details := s.view()
+	s.press("space")
+
+	assert.Contains(t, details, "own copy")
+	assert.Contains(t, details, "left alone")
+	assert.Contains(t, s.view(), "Codex has its own clarify; it is left alone")
+	info, err := os.Lstat(filepath.Join(s.home, ".agents/skills/clarify"))
+	require.NoError(t, err)
+	assert.True(t, info.IsDir())
+}
+
+func TestScreen_ALinkedSkillWithoutANameCannotReachCodex(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admitContent("prd", "---\ndescription: d\n---\nUse Bash.\n", hub.PlacementLink)
+
+	s.press("right")
+	details := s.view()
+	s.press("space")
+
+	assert.Contains(t, details, "can't read")
+	assert.Contains(t, details, "can't link")
+	assert.Contains(t, details, "! mentions tool names of one assistant: Bash (Claude Code)")
+	assert.Contains(t, s.view(), "✗ Codex needs a name stated in the skill's own SKILL.md")
+	assert.False(t, s.exists(".agents/skills/prd"))
+}
+
+func TestScreen_FilterByName(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("clarify")
+	s.admit("commit")
+	s.admit("prd")
+
+	s.press("/", "c", "x")
+	nothing := s.view()
+	s.press("backspace")
+	typing := s.view()
+	s.press("enter")
+	filtered := s.view()
+	s.press("esc")
+	cleared := s.view()
+	s.press("/", "p", "esc")
+
+	assert.Contains(t, nothing, "No skill matches")
+	assert.Contains(t, typing, "/ c")
+	assert.Contains(t, filtered, "clarify")
+	assert.Contains(t, filtered, "commit")
+	assert.NotContains(t, filtered, "prd")
+	assert.Contains(t, filtered, "Showing filter “c”")
+	assert.Contains(t, cleared, "prd")
+	assert.Contains(t, s.view(), "prd")
+}
+
+func TestScreen_ShowCyclesThroughWhatNeedsAttention(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("clarify", provider.Claude, provider.Codex, provider.Antigravity)
+	s.admit("commit")
+	s.admitContent("prd", "---\ndescription: d\n---\n", hub.PlacementLink, provider.Claude)
+
+	s.press("f")
+	attention := s.view()
+	s.press("f")
+	missing := s.view()
+	s.press("f")
+	all := s.view()
+
+	assert.Contains(t, attention, "Showing only skills that need attention")
+	assert.Contains(t, attention, "prd")
+	assert.NotContains(t, attention, "commit")
+	assert.Contains(t, missing, "Showing only skills Claude Code is missing")
+	assert.Contains(t, missing, "commit")
+	assert.NotContains(t, missing, "clarify")
+	assert.Contains(t, all, "clarify")
+	assert.Contains(t, all, "commit")
+}
+
+func TestScreen_LongListsScroll(t *testing.T) {
+	s := newScreen(t, nil)
+	for index := range 20 {
+		s.admit(fmt.Sprintf("skill-%02d", index))
+	}
+	s.resize(100, 18)
+
+	top := s.view()
+	s.press("end")
+	bottom := s.view()
+	s.press("home")
+	backAtTop := s.view()
+	s.press("pgdown")
+	paged := s.view()
+	s.press("pgup")
+
+	assert.Contains(t, top, "▌skill-00")
+	assert.Regexp(t, `↓ \d+ more`, top)
+	assert.NotContains(t, top, "skill-19")
+	assert.Contains(t, bottom, "▌skill-19")
+	assert.Regexp(t, `↑ \d+ more`, bottom)
+	assert.NotContains(t, bottom, "skill-00")
+	assert.Contains(t, backAtTop, "▌skill-00")
+	assert.NotContains(t, paged, "▌skill-00")
+	assert.Contains(t, s.view(), "▌skill-00")
+	assert.Len(t, strings.Split(bottom, "\n"), 18)
+}
+
+func TestScreen_ColumnsWrapAround(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("alpha")
+
+	s.press("left")
+	wrapped := s.model.(Model).column
+	s.press("tab")
+	forward := s.model.(Model).column
+	s.press("shift+tab", "shift+tab")
+
+	assert.Equal(t, 2, wrapped)
+	assert.Equal(t, 0, forward)
+	assert.Equal(t, 1, s.model.(Model).column)
+}
+
+func TestScreen_NarrowTerminal(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("clarify", provider.Claude)
+
+	s.resize(70, 24)
+	view := s.view()
+
+	assert.Regexp(t, `claude\s+codex\s+antig…`, view)
+	assert.NotContains(t, view, "Claude Code")
+	assert.Regexp(t, `linked\s+—\s+—`, view)
+	for _, line := range strings.Split(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 70, line)
+	}
+}
+
+func TestScreen_Help(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("clarify")
+
+	s.press("?")
+	help := s.view()
+	s.press("x")
+
+	assert.Contains(t, help, "Keys")
+	assert.Contains(t, help, "unlink everywhere (asks)")
+	assert.Contains(t, help, "broken link")
+	assert.NotContains(t, s.view(), "Keys")
+}
+
+func TestScreen_ImportFromARepository(t *testing.T) {
+	repository := newRepository(t, "alpha", "beta", "clarify")
+	s := newScreen(t, nil)
+	s.admit("clarify")
+
+	s.press("g", "enter")
+	empty := s.view()
+	s.typeText("file://" + repository)
+	s.press("enter")
+	choosing := s.view()
+	s.press("n", "enter")
+	noneChosen := s.view()
+	s.press("down", "down", "space", "up", "up", "space", "enter")
+	assistants := s.view()
+	s.press("space", "enter")
+	review := s.view()
+	importedBeforeConfirming := s.exists(".skills/alpha")
+	s.press("enter")
+
+	assert.Contains(t, empty, "● Repository")
+	assert.Contains(t, empty, "Type a repository first")
+	assert.Contains(t, choosing, "✓ Repository")
+	assert.Contains(t, choosing, "team/skills")
+	assert.Contains(t, choosing, "2 of 3 chosen")
+	assert.Regexp(t, `\[ \] clarify\s+already in the hub`, choosing)
+	assert.Contains(t, noneChosen, "Choose at least one skill")
+	assert.Contains(t, assistants, "Link the imported skills to:")
+	assert.Contains(t, review, "● Review")
+	assert.Contains(t, review, "connect Claude Code: ~/.claude/skills/alpha")
+	assert.NotContains(t, review, "beta")
+	assert.False(t, importedBeforeConfirming)
+	assert.True(t, s.exists(".skills/alpha"))
+	assert.True(t, s.exists(".claude/skills/alpha"))
+	assert.False(t, s.exists(".skills/beta"))
+	assert.NotContains(t, s.view(), "Import from a repository")
+	assert.Contains(t, s.view(), "from file://")
+}
+
+func TestScreen_ImportStepsBackAndCloses(t *testing.T) {
+	repository := newRepository(t, "alpha")
+	s := newScreen(t, nil)
+
+	s.press("g")
+	s.typeText("file://" + repository)
+	s.press("enter", "enter", "esc")
+	backAtSkills := s.view()
+	s.press("esc")
+	backAtRepository := s.view()
+	s.press("esc")
+
+	assert.Contains(t, backAtSkills, "● Skills")
+	assert.Contains(t, backAtRepository, "● Repository")
+	assert.NotContains(t, s.view(), "Import from a repository")
+	assert.Contains(t, s.view(), "Import cancelled; nothing changed")
+	assert.False(t, s.exists(".skills/alpha"))
+}
+
+func TestScreen_ImportProblemsStayInTheCard(t *testing.T) {
+	s := newScreen(t, nil)
+
+	s.press("g")
+	s.typeText("file:///no/where")
+	s.press("enter")
+
+	assert.Contains(t, s.view(), "● Repository")
+	assert.Contains(t, s.view(), "✗ ")
+}
+
+func TestScreen_ImportListsPartsNotTakenAndIgnoresLateAnswers(t *testing.T) {
+	s := newScreen(t, nil)
+	s.press("g")
+
+	updated, _ := s.model.Update(fetchedMsg{preview: gitimport.ImportPreviewDto{
+		Repository: "team/tools", Ref: "main", Excluded: []string{"hooks"},
+		Skills: []gitimport.ImportableDto{{Name: "alpha"}}, Commands: []gitimport.ImportableDto{{Name: "tools--review", Command: true}},
+	}})
+	view := ansi.Strip(updated.View())
+	closed, _ := NewModel(context.Background(), Dependencies{}).Update(fetchedMsg{})
+
+	assert.Contains(t, view, "team/tools @ main")
+	assert.Contains(t, view, "Not included: hooks")
+	assert.Contains(t, view, "slash command → generated skill")
+	assert.False(t, closed.(Model).wizard.open)
+}
+
+func TestScreen_LoadErrorsAreShown(t *testing.T) {
+	s := newScreen(t, nil)
+	require.NoError(t, os.MkdirAll(filepath.Join(s.home, ".skills/.skillmgr"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(s.home, ".skills/.skillmgr/registry.json"), []byte("{broken"), 0o644))
+
+	s.press("r")
+
+	assert.Contains(t, s.view(), "✗ ")
 }
 
 func TestScreen_StatusSummaries(t *testing.T) {
@@ -294,32 +544,18 @@ func TestScreen_StatusSummaries(t *testing.T) {
 		return hub.ChangeReportDto{Changes: []string{"first", "second", "third"}}, nil
 	})().(actionMsg)
 
-	assert.Equal(t, "Nothing changed", nothing.status)
-	assert.Equal(t, "first (and 2 more changes)", several.status)
+	assert.Equal(t, statusVo{text: "Nothing changed", tone: toneInfo}, nothing.status)
+	assert.Equal(t, statusVo{text: "first (and 2 more changes)", tone: toneSuccess}, several.status)
 }
 
 func TestScreen_Quit(t *testing.T) {
-	s := newScreen(t, nil)
+	for _, key := range []tea.KeyMsg{{Type: tea.KeyRunes, Runes: []rune("q")}, {Type: tea.KeyCtrlC}} {
+		s := newScreen(t, nil)
 
-	_, command := s.model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+		_, command := s.model.Update(key)
 
-	assert.Equal(t, tea.Quit(), command())
-}
-
-func TestScreen_IgnoresOtherMessages(t *testing.T) {
-	s := newScreen(t, nil)
-
-	model, command := s.model.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-
-	assert.Nil(t, command)
-	assert.Equal(t, s.model, model)
-}
-
-func TestPad(t *testing.T) {
-	assert.Equal(t, "ab  ", pad("ab", 4))
-	assert.Equal(t, "abcdef ", pad("abcdef", 4))
-	assert.Equal(t, "", trimLast(""))
-	assert.Equal(t, "ab", trimLast("abc"))
+		assert.Equal(t, tea.Quit(), command())
+	}
 }
 
 func TestRunAndScreenCommand(t *testing.T) {
@@ -337,7 +573,6 @@ func TestRunAndScreenCommand(t *testing.T) {
 	cancelled, stop := context.WithCancel(context.Background())
 	stop()
 	cancelledErr := Run(cancelled, s.deps, strings.NewReader(""), new(bytes.Buffer))
-
 	noTerminal := NewScreenCommand(s.deps, false, new(bytes.Buffer))
 	noTerminal.SetOut(new(bytes.Buffer))
 	noTerminal.SetErr(new(bytes.Buffer))
@@ -345,38 +580,7 @@ func TestRunAndScreenCommand(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.NoError(t, commandErr)
-	assert.Contains(t, drawn.String(), " skillmgr ")
+	assert.Contains(t, ansi.Strip(drawn.String()), "skillmgr")
 	assert.ErrorIs(t, noTerminalErr, ErrNoTerminal)
 	assert.Error(t, cancelledErr)
-}
-
-func TestScreen_MoreStatuses(t *testing.T) {
-	s := newScreen(t, map[string]string{".claude/skills/vanishing/SKILL.md": skillFile("vanishing")})
-	source := filepath.Join(s.home, "sources", "prd")
-	require.NoError(t, os.MkdirAll(source, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(source, "SKILL.md"), []byte("---\ndescription: d\n---\n"), 0o644))
-	_, err := s.deps.Library.Admit(context.Background(), hub.AdmitRequest{Skills: []hub.AdmissionVo{{Name: "prd", Source: source, Placement: hub.PlacementLink}}})
-	require.NoError(t, err)
-	s.settle(s.model.Init())
-
-	s.press("right", "space")
-	skipped := s.view()
-	s.press("/", "v")
-	typing := s.view()
-	s.press("enter")
-	require.NoError(t, os.RemoveAll(filepath.Join(s.home, ".claude/skills/vanishing")))
-	s.press("enter")
-
-	assert.Contains(t, skipped, "Codex needs a name stated in the skill's own SKILL.md")
-	assert.Contains(t, typing, " filter: v▏")
-	assert.Contains(t, s.view(), "Error: no assistant has a skill named vanishing")
-}
-
-func TestScreen_ImportPreviewListsPartsNotTaken(t *testing.T) {
-	s := newScreen(t, nil)
-	model := s.model.(Model)
-
-	updated, _ := model.Update(fetchedMsg{preview: gitimport.ImportPreviewDto{Repository: "team/tools", Excluded: []string{"hooks"}}})
-
-	assert.Contains(t, updated.View(), "(not included: hooks)")
 }

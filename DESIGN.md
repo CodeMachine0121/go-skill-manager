@@ -234,27 +234,50 @@ pdf                                ·       ●      ·
 
 ### 5.3 TUI
 
-`skillmgr`（不帶參數）或 `skillmgr tui` 開啟矩陣：
+`skillmgr`（不帶參數）或 `skillmgr tui` 開啟矩陣。版面以「一個 Hub 供應多個 provider」為核心：provider 是畫面上方的色塊卡片，同時當作矩陣的欄位標題；選中的 skill 直接在該列下方展開細節，不另開側邊面板。不用外框分區，靠底色、留白與分區標題。
 
 ```text
- skillmgr  ~/.skills  4 skills  │  / filter  a add  ? help  q quit
-──────────────────────────────────────────────────────────────────
- SKILL                   KIND        CLAUDE   CODEX   AGY
- clarify                 owned       ✓        ✓       ✓
- prd                     linked      ✓        ⚠       ·
- react-best-practices    owned       ✓        ·       ✓
- ── not in hub ──
- my-notes                            ●        ·       ·
-──────────────────────────────────────────────────────────────────
- prd → ~/workspace/.../sdd-skills/skills/prd
-  codex: frontmatter has no 'name' (linked; cannot edit source)
-──────────────────────────────────────────────────────────────────
- [space] link/unlink  [←→] column  [enter] add to hub  [g] GitHub
+ ◆ skillmgr  ~/.skills                      [4 in hub] [2 not in hub] [1 need attention]
+
+                                ▄▄▄▄▄▄▄▄▄▄▄▄▄ ▄▄▄▄▄▄▄▄▄▄▄▄▄ ▄▄▄▄▄▄▄▄▄▄▄▄▄
+                                 Claude Code   Codex         Antigravity
+                                 3/4 █████░░   2/4 ████░░░   2/4 ████░░░
+                                ▀▀▀▀▀▀▀▀▀▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀ ▀▀▀▀▀▀▀▀▀▀▀▀▀
+ IN HUB · 4
+ clarify             owned            ✓             ✓             ✓
+▌prd                 linked           ✓            [⚠]            ·
+▌  ~/workspace/sdd-skills/skills/prd linked       can't read    not linked
+▌  Turn a confirmed brief into a PRD              can't link
+▌  ! mentions tool names of one assistant: Bash (Claude Code)
+ react-best-practices owned           ✓             ·             ✓
+
+ NOT IN HUB · 2   enter adopts one into the hub
+ my-notes                             ●             ·             ·
+
+ ✓ connect Codex: ~/.agents/skills/clarify → ~/.skills/clarify
+ [a] link all  [u] unlink all  [←→] assistant  [/] filter  [f] show  [g] import  [?] help
 ```
 
-- 在 Hub skill 的 provider 格子上按空白鍵：建立 / 移除連結。
-- 在「not in hub」的 skill 上按 Enter：收編進 Hub。
-- `g`：輸入 GitHub repo 匯入。
+- **標題列**：Hub 路徑，以及「在 Hub 中 / 不在 Hub 中 / 需要注意」的彩色計數。
+- **provider 卡片**：每個 provider 一個主色；顯示「已連結數 / Hub 總數」與長條；目前選中的欄位整張卡片填色。
+- **狀態格**：`✓ ● ⚠ ✗` 是帶底色的小方塊（綠 / 藍 / 黃 / 紅），`·` 為灰色；游標所在的格子實心反白。
+- **展開列**：選中的 skill 下方顯示內容路徑（linked 為原始位置）、來源 repo 與 description、每個 provider 的狀態文字、游標欄位上按鍵會做什麼，以及 notes。
+- **捲動與尺寸**：依終端機大小排版，列表超出時捲動並顯示「↑ / ↓ N more」；寬度不到 84 欄時欄位變窄，卡片只顯示 provider 代號。
+- **底部**：一行操作結果（成功綠色、失敗紅色，下一次按鍵後清除）或篩選狀態；一行依目前選取內容變化的按鍵提示。
+
+按鍵：
+
+| 按鍵 | 動作 |
+|---|---|
+| `↑↓` / `jk`、`←→` / `hl` / `tab` | 選 skill、選 provider |
+| `space` | 在 Hub skill 的格子上建立 / 移除連結 |
+| `a` / `u` | 連到所有 provider / 從所有 provider 移除（先顯示計畫再確認） |
+| `enter` | 收編「not in hub」的 skill：多個 provider 都有時先選來源，再顯示計畫，按 `y` 才搬移 |
+| `g` | 匯入精靈：Repository → Skills（勾選，已在 Hub 的不可選）→ Assistants（勾選要連結的 provider）→ Review（dry-run 計畫）→ Enter 匯入 |
+| `/`、`f`、`esc` | 名稱篩選；循環「全部 / 需要注意 / 目前 provider 缺少的」；清除篩選 |
+| `?`、`r`、`q` | 按鍵說明卡、重新整理、離開 |
+
+確認、匯入精靈與說明都是浮在矩陣上方的置中卡片，背景淡化。
 
 ---
 

@@ -3,31 +3,24 @@ package tui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/cursor"
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/CodeMachine0121/skill-manager/internal/adoption"
-	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
 	"github.com/CodeMachine0121/skill-manager/internal/hub"
 	"github.com/CodeMachine0121/skill-manager/internal/inventory"
 	"github.com/CodeMachine0121/skill-manager/internal/provider"
 )
 
+// The size assumed until the terminal reports its own.
 const (
-	nameWidth = 28
-	kindWidth = 11
-	cellWidth = 13
-)
-
-var (
-	headerStyle   = lipgloss.NewStyle().Bold(true)
-	cursorStyle   = lipgloss.NewStyle().Reverse(true)
-	sectionStyle  = lipgloss.NewStyle().Faint(true)
-	helpLine      = "space give/take away  enter take in  / filter  g import  q quit"
-	rule          = strings.Repeat("─", nameWidth+kindWidth+3*cellWidth)
-	toggleActions = map[inventory.State]bool{inventory.StateAvailable: true, inventory.StateBroken: true}
+	defaultWidth  = 100
+	defaultHeight = 32
 )
 
 // Model is the overview screen's state.
@@ -35,201 +28,218 @@ type Model struct {
 	ctx          context.Context
 	dependencies Dependencies
 	overview     inventory.OverviewDto
+	loaded       bool
+	width        int
+	height       int
 	cursor       int
 	column       int
-	mode         mode
-	filter       string
-	input        string
-	status       string
-	loaded       bool
-	pending      gitimport.ImportPreviewDto
+	// offset is the first row drawn; rows above it are scrolled out of view.
+	offset    int
+	showing   showing
+	filter    textinput.Model
+	filtering bool
+	status    statusVo
+	// busy names what is running in the background; empty when nothing is.
+	busy    string
+	spinner spinner.Model
+	dialog  dialogModel
+	wizard  importModel
+	help    bool
 }
 
 // NewModel builds the screen.
 func NewModel(ctx context.Context, dependencies Dependencies) Model {
-	return Model{ctx: ctx, dependencies: dependencies, status: "Loading…"}
+	filter := textinput.New()
+	filter.Cursor.SetMode(cursor.CursorStatic)
+	filter.Prompt = "/ "
+	filter.Placeholder = "type to filter skills"
+	return Model{
+		ctx: ctx, dependencies: dependencies, width: defaultWidth, height: defaultHeight,
+		filter: filter, spinner: spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(toneStyles[toneInfo])),
+		busy: "Loading…",
+	}
 }
 
 // Init loads the overview.
 func (model Model) Init() tea.Cmd {
-	return model.load
+	return tea.Batch(model.load, model.spinner.Tick)
 }
 
-// Update reacts to key presses and to finished actions.
+// Update reacts to key presses, to the terminal's size and to finished background work.
 func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := message.(type) {
+	case tea.WindowSizeMsg:
+		model.width, model.height = message.Width, message.Height
+		model.wizard.input.Width = model.cardWidth() - 8
+		return model.follow(), nil
+	case spinner.TickMsg:
+		if model.busy == "" && model.wizard.waiting == "" {
+			return model, nil
+		}
+		var command tea.Cmd
+		model.spinner, command = model.spinner.Update(message)
+		return model, command
 	case overviewMsg:
+		model.busy = ""
 		if message.err != nil {
-			model.status = "Error: " + message.err.Error()
+			model.status = statusVo{text: message.err.Error(), tone: toneError}
 			return model, nil
 		}
 		model.overview = message.overview
-		if !model.loaded {
-			model.status = ""
-		}
 		model.loaded = true
+		model.column = min(model.column, max(len(model.overview.Assistants)-1, 0))
 		model.cursor = min(model.cursor, max(len(model.rows())-1, 0))
-		return model, nil
+		return model.follow(), nil
 	case actionMsg:
+		model.busy = ""
 		model.status = message.status
 		return model, model.load
-	case fetchedMsg:
+	case resolvedMsg:
+		return model.resolved(message)
+	case plannedMsg:
+		model.busy = ""
 		if message.err != nil {
-			model.status = "Error: " + message.err.Error()
+			model.status = statusVo{text: message.err.Error(), tone: toneError}
 			return model, nil
 		}
-		model.pending = message.preview
-		model.mode = modeConfirmImport
-		model.status = fmt.Sprintf("Import %d skills and %d slash commands from %s? Nothing is given to any assistant yet. [y/N]",
-			len(message.preview.Skills), len(message.preview.Commands), message.preview.Repository)
-		if len(message.preview.Excluded) > 0 {
-			model.status += "  (not included: " + strings.Join(message.preview.Excluded, ", ") + ")"
-		}
+		model.dialog = newPlanDialog(message.title, message.report, model.shortPath)
+		apply := message.apply
+		model.dialog.confirm = func(current Model, _ int) (Model, tea.Cmd) { return current.start("Working…", current.run(apply)) }
+		return model, nil
+	case fetchedMsg, importPlannedMsg:
+		model.wizard = model.wizard.receive(message, model.overview.Library)
 		return model, nil
 	case tea.KeyMsg:
-		switch model.mode {
-		case modeFilter:
-			return model.typeFilter(message), nil
-		case modeImport:
-			return model.typeImport(message)
-		case modeConfirmImport:
-			return model.confirmImport(message)
-		default:
-			return model.browse(message)
-		}
+		return model.press(message)
 	}
 	return model, nil
 }
 
-// View draws the screen.
-func (model Model) View() string {
-	var view strings.Builder
-	view.WriteString(headerStyle.Render(fmt.Sprintf(" skillmgr  %d skills", len(model.overview.Library))) + "  │  " + helpLine + "\n")
-	view.WriteString(rule + "\n")
-	header := pad(" SKILL", nameWidth) + pad("KIND", kindWidth)
-	for _, column := range model.overview.Assistants {
-		header += pad(strings.ToUpper(string(column.Key)), cellWidth)
+// press routes a key to whatever has the focus: an open card, the filter, or the overview.
+func (model Model) press(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if key.String() == "ctrl+c" {
+		return model, tea.Quit
 	}
-	view.WriteString(headerStyle.Render(header) + "\n")
-	rows := model.rows()
-	if model.loaded && len(model.overview.Library)+len(model.overview.Unmanaged) == 0 {
-		view.WriteString(" " + inventory.EmptyLibraryMessage + "\n")
+	switch {
+	case model.help:
+		model.help = false
+		return model, nil
+	case model.dialog.open:
+		return model.answerDialog(key)
+	case model.wizard.open:
+		return model.driveWizard(key)
+	case model.filtering:
+		return model.typeFilter(key)
 	}
-	shownSection := false
-	for index, row := range rows {
-		if !row.inLibrary && !shownSection {
-			view.WriteString(sectionStyle.Render(" ── not in library ──") + "\n")
-			shownSection = true
-		}
-		marker := " "
-		if index == model.cursor {
-			marker = ">"
-		}
-		line := pad(marker+row.row.Name, nameWidth) + pad(row.row.Kind, kindWidth)
-		for columnIndex, column := range model.overview.Assistants {
-			cell := row.row.States[column.Key].Mark()
-			if index == model.cursor && columnIndex == model.column {
-				cell = cursorStyle.Render("[" + cell + "]")
-			} else {
-				cell = " " + cell + " "
-			}
-			line += cell + strings.Repeat(" ", cellWidth-3)
-		}
-		view.WriteString(line + "\n")
-	}
-	view.WriteString(rule + "\n")
-	if selected, ok := model.selected(); ok {
-		for _, note := range selected.row.Notes {
-			view.WriteString(" note: " + note + "\n")
-		}
-	}
-	switch model.mode {
-	case modeFilter:
-		view.WriteString(" filter: " + model.filter + "▏\n")
-	case modeImport:
-		view.WriteString(" import from (owner/repo or address): " + model.input + "▏\n")
-	default:
-		if model.filter != "" {
-			view.WriteString(" filter: " + model.filter + "  (esc clears)\n")
-		}
-	}
-	if model.status != "" {
-		view.WriteString(" " + model.status + "\n")
-	}
-	return view.String()
+	model.status = statusVo{}
+	return model.browse(key)
 }
 
 func (model Model) browse(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	rows := model.rows()
+	columns := max(len(model.overview.Assistants), 1)
 	switch key.String() {
-	case "q", "ctrl+c":
+	case "q":
 		return model, tea.Quit
 	case "up", "k":
 		model.cursor = max(model.cursor-1, 0)
 	case "down", "j":
 		model.cursor = min(model.cursor+1, max(len(rows)-1, 0))
-	case "left", "h":
-		model.column = max(model.column-1, 0)
-	case "right", "l":
-		model.column = min(model.column+1, max(len(model.overview.Assistants)-1, 0))
+	case "pgup":
+		model.cursor = max(model.cursor-model.bodyHeight()/2, 0)
+	case "pgdown":
+		model.cursor = min(model.cursor+model.bodyHeight()/2, max(len(rows)-1, 0))
+	case "home":
+		model.cursor = 0
+	case "end":
+		model.cursor = max(len(rows)-1, 0)
+	case "left", "h", "shift+tab":
+		model.column = (model.column + columns - 1) % columns
+	case "right", "l", "tab":
+		model.column = (model.column + 1) % columns
 	case "/":
-		model.mode = modeFilter
-	case "g":
-		model.mode = modeImport
-		model.input = ""
+		model.filtering = true
+		return model, model.filter.Focus()
+	case "f":
+		model.showing = (model.showing + 1) % showingCount
+		model.cursor = 0
 	case "esc":
-		model.filter = ""
+		model.filter.SetValue("")
+		model.showing = showingAll
+	case "?":
+		model.help = true
+	case "r":
+		return model.start("Refreshing…", model.load)
+	case "g":
+		model.wizard = newImportModel(model.overview.Assistants, model.cardWidth())
+		return model, model.wizard.input.Focus()
 	case " ":
 		return model.toggle()
+	case "a":
+		return model.connectEverywhere()
+	case "u":
+		return model.disconnectEverywhere()
 	case "enter":
-		return model.takeIn()
+		return model.adopt()
 	}
-	return model, nil
+	return model.follow(), nil
 }
 
-func (model Model) typeFilter(key tea.KeyMsg) Model {
+func (model Model) typeFilter(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key.Type {
 	case tea.KeyEnter:
-		model.mode = modeBrowse
+		model.filtering = false
+		model.filter.Blur()
+		return model, nil
 	case tea.KeyEsc:
-		model.mode = modeBrowse
-		model.filter = ""
-	case tea.KeyBackspace:
-		model.filter = trimLast(model.filter)
-	case tea.KeyRunes, tea.KeySpace:
-		model.filter += string(key.Runes)
+		model.filtering = false
+		model.filter.Blur()
+		model.filter.SetValue("")
+		return model.follow(), nil
 	}
+	var command tea.Cmd
+	model.filter, command = model.filter.Update(key)
 	model.cursor = 0
-	return model
+	return model.follow(), command
 }
 
-func (model Model) typeImport(key tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch key.Type {
-	case tea.KeyEsc:
-		model.mode = modeBrowse
-	case tea.KeyBackspace:
-		model.input = trimLast(model.input)
-	case tea.KeyRunes:
-		model.input += string(key.Runes)
-	case tea.KeyEnter:
-		model.mode = modeBrowse
-		reference := strings.TrimSpace(model.input)
-		model.status = "Downloading " + reference + "…"
-		return model, model.fetch(reference)
+func (model Model) answerDialog(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	choosing := len(model.dialog.choices) > 0
+	switch key.String() {
+	case "esc", "n", "q":
+		model.dialog = dialogModel{}
+		model.status = statusVo{text: "Cancelled; nothing changed", tone: toneInfo}
+	case "up", "k":
+		model.dialog.choice = max(model.dialog.choice-1, 0)
+	case "down", "j":
+		model.dialog.choice = min(model.dialog.choice+1, max(len(model.dialog.choices)-1, 0))
+	case "enter", "y":
+		if key.String() == "y" && choosing {
+			return model, nil
+		}
+		confirm, choice := model.dialog.confirm, model.dialog.choice
+		model.dialog = dialogModel{}
+		return confirm(model, choice)
 	}
 	return model, nil
 }
 
-func (model Model) confirmImport(key tea.KeyMsg) (tea.Model, tea.Cmd) {
-	model.mode = modeBrowse
-	if key.String() != "y" {
-		model.status = "Import cancelled; nothing changed"
+func (model Model) driveWizard(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	wizard, command := model.wizard.press(model.ctx, key, model.dependencies.GitImport)
+	switch {
+	case wizard.apply != nil:
+		model.wizard = importModel{}
+		return model.start("Importing…", model.run(wizard.apply))
+	case !wizard.open:
+		model.wizard = importModel{}
+		model.status = statusVo{text: "Import cancelled; nothing changed", tone: toneInfo}
 		return model, nil
 	}
-	preview := model.pending
-	return model, model.run(func() (hub.ChangeReportDto, error) {
-		return model.dependencies.GitImport.Import(model.ctx, gitimport.ImportRequest{Preview: preview})
-	})
+	model.wizard = wizard
+	if wizard.waiting != "" {
+		return model, tea.Batch(command, model.spinner.Tick)
+	}
+	return model, command
 }
 
 func (model Model) toggle() (tea.Model, tea.Cmd) {
@@ -237,53 +247,114 @@ func (model Model) toggle() (tea.Model, tea.Cmd) {
 	if !ok || len(model.overview.Assistants) == 0 {
 		return model, nil
 	}
-	assistant := model.overview.Assistants[model.column].Key
+	assistant := model.overview.Assistants[model.column]
 	name := selected.row.Name
-	if !selected.inLibrary {
-		model.status = fmt.Sprintf("%s is not in the library; press enter to take it in first", name)
+	switch state := selected.row.States[assistant.Key]; {
+	case !selected.inLibrary:
+		model.status = statusVo{text: name + " is not in the hub yet; press enter to adopt it first", tone: toneInfo}
 		return model, nil
-	}
-	if selected.row.States[assistant] == inventory.StateOwn {
-		model.status = fmt.Sprintf("%s has its own %s; it is left alone", assistant.DisplayName(), name)
+	case state == inventory.StateOwn:
+		model.status = statusVo{text: fmt.Sprintf("%s has its own %s; it is left alone", assistant.DisplayName, name), tone: toneInfo}
 		return model, nil
+	case state == inventory.StateAvailable, state == inventory.StateBroken:
+		return model.start("Unlinking…", model.run(func() (hub.ChangeReportDto, error) {
+			return model.dependencies.Library.Disconnect(model.ctx, hub.DisconnectionRequest{Skill: name, Assistants: []provider.Assistant{assistant.Key}})
+		}))
 	}
-	if toggleActions[selected.row.States[assistant]] {
-		return model, model.run(func() (hub.ChangeReportDto, error) {
-			return model.dependencies.Library.Disconnect(model.ctx, hub.DisconnectionRequest{Skill: name, Assistants: []provider.Assistant{assistant}})
-		})
-	}
-	return model, model.run(func() (hub.ChangeReportDto, error) {
-		return model.dependencies.Library.Connect(model.ctx, hub.ConnectionRequest{Skill: name, Assistants: []provider.Assistant{assistant}})
-	})
+	return model.start("Linking…", model.run(func() (hub.ChangeReportDto, error) {
+		return model.dependencies.Library.Connect(model.ctx, hub.ConnectionRequest{Skill: name, Assistants: []provider.Assistant{assistant.Key}})
+	}))
 }
 
-func (model Model) takeIn() (tea.Model, tea.Cmd) {
+// connectEverywhere links the selected skill to every assistant that does not have it yet.
+func (model Model) connectEverywhere() (tea.Model, tea.Cmd) {
+	selected, ok := model.selected()
+	if !ok || !selected.inLibrary {
+		return model, nil
+	}
+	assistants := model.assistantsIn(selected, inventory.StateAbsent)
+	if len(assistants) == 0 {
+		model.status = statusVo{text: selected.row.Name + " is already linked wherever it can be", tone: toneInfo}
+		return model, nil
+	}
+	return model.start("Linking…", model.run(func() (hub.ChangeReportDto, error) {
+		return model.dependencies.Library.Connect(model.ctx, hub.ConnectionRequest{Skill: selected.row.Name, Assistants: assistants})
+	}))
+}
+
+// disconnectEverywhere previews unlinking the selected skill from every assistant, then asks.
+func (model Model) disconnectEverywhere() (tea.Model, tea.Cmd) {
+	selected, ok := model.selected()
+	if !ok || !selected.inLibrary {
+		return model, nil
+	}
+	assistants := model.assistantsIn(selected, inventory.StateAvailable, inventory.StateBroken)
+	if len(assistants) == 0 {
+		model.status = statusVo{text: selected.row.Name + " is not linked anywhere", tone: toneInfo}
+		return model, nil
+	}
+	return model.start("Planning…", model.plan(fmt.Sprintf("Unlink %s from %d assistants?", selected.row.Name, len(assistants)),
+		func(dryRun bool) (hub.ChangeReportDto, error) {
+			return model.dependencies.Library.Disconnect(model.ctx, hub.DisconnectionRequest{Skill: selected.row.Name, Assistants: assistants, DryRun: dryRun})
+		}))
+}
+
+// adopt looks up a skill outside the hub; resolved then shows what adopting it would change.
+func (model Model) adopt() (tea.Model, tea.Cmd) {
 	selected, ok := model.selected()
 	if !ok {
 		return model, nil
 	}
 	name := selected.row.Name
 	if selected.inLibrary {
-		model.status = name + " is already in the library"
+		model.status = statusVo{text: name + " is already in the hub", tone: toneInfo}
 		return model, nil
 	}
-	return model, model.run(func() (hub.ChangeReportDto, error) {
+	return model.start("Looking at "+name+"…", func() tea.Msg {
 		resolution, err := model.dependencies.Adoption.Resolve(model.ctx, adoption.ResolveRequest{Name: name})
-		if err != nil {
-			return hub.ChangeReportDto{}, err
-		}
-		if len(resolution.Candidates) > 1 {
-			return hub.ChangeReportDto{}, fmt.Errorf("several assistants have %s; run `skillmgr add %s` to choose one", name, name)
-		}
-		return model.dependencies.Adoption.Adopt(model.ctx, adoption.AdoptionRequest{Candidates: resolution.Candidates})
+		return resolvedMsg{resolution: resolution, err: err}
 	})
 }
 
-// fetch downloads the repository so its contents can be shown before anything is imported.
-func (model Model) fetch(reference string) tea.Cmd {
+func (model Model) resolved(message resolvedMsg) (tea.Model, tea.Cmd) {
+	model.busy = ""
+	if message.err != nil {
+		model.status = statusVo{text: message.err.Error(), tone: toneError}
+		return model, nil
+	}
+	candidates := message.resolution.Candidates
+	if len(candidates) == 1 {
+		return model.planAdoption(candidates[0])
+	}
+	choices := []string{}
+	for _, candidate := range candidates {
+		choices = append(choices, fmt.Sprintf("%-12s %s", candidate.Assistant.DisplayName(), model.shortPath(candidate.Path)))
+	}
+	model.dialog = dialogModel{
+		open: true, title: "Several assistants have " + candidates[0].Name, choices: choices,
+		lines:   []string{"Choose the copy to move into the hub; the others stay where they are."},
+		confirm: func(current Model, choice int) (Model, tea.Cmd) { return current.planAdoption(candidates[choice]) },
+	}
+	return model, nil
+}
+
+func (model Model) planAdoption(candidate adoption.CandidateDto) (Model, tea.Cmd) {
+	return model.start("Planning…", model.plan("Adopt "+candidate.Name+" into the hub?", func(dryRun bool) (hub.ChangeReportDto, error) {
+		return model.dependencies.Adoption.Adopt(model.ctx, adoption.AdoptionRequest{Candidates: []adoption.CandidateDto{candidate}, DryRun: dryRun})
+	}))
+}
+
+// start marks the screen busy while command runs.
+func (model Model) start(what string, command tea.Cmd) (Model, tea.Cmd) {
+	model.busy = what
+	return model, tea.Batch(command, model.spinner.Tick)
+}
+
+// plan previews a change; the preview comes back as a plannedMsg that opens a confirmation card.
+func (model Model) plan(title string, change func(dryRun bool) (hub.ChangeReportDto, error)) tea.Cmd {
 	return func() tea.Msg {
-		preview, err := model.dependencies.GitImport.Fetch(model.ctx, gitimport.FetchRequest{Reference: reference})
-		return fetchedMsg{preview: preview, err: err}
+		report, err := change(true)
+		return plannedMsg{title: title, report: report, err: err, apply: func() (hub.ChangeReportDto, error) { return change(false) }}
 	}
 }
 
@@ -293,15 +364,17 @@ func (model Model) run(action func() (hub.ChangeReportDto, error)) tea.Cmd {
 		report, err := action()
 		switch {
 		case err != nil:
-			return actionMsg{status: "Error: " + err.Error()}
+			return actionMsg{status: statusVo{text: model.shortPath(err.Error()), tone: toneError}}
 		case len(report.Skipped) > 0:
-			return actionMsg{status: report.Skipped[0].Reason}
+			return actionMsg{status: statusVo{text: model.shortPath(report.Skipped[0].Reason), tone: toneError}}
 		case len(report.Changes) == 0:
-			return actionMsg{status: "Nothing changed"}
+			return actionMsg{status: statusVo{text: "Nothing changed", tone: toneInfo}}
 		case len(report.Changes) == 1:
-			return actionMsg{status: report.Changes[0]}
+			return actionMsg{status: statusVo{text: model.shortPath(report.Changes[0]), tone: toneSuccess}}
 		default:
-			return actionMsg{status: fmt.Sprintf("%s (and %d more changes)", report.Changes[0], len(report.Changes)-1)}
+			return actionMsg{status: statusVo{
+				text: fmt.Sprintf("%s (and %d more changes)", model.shortPath(report.Changes[0]), len(report.Changes)-1), tone: toneSuccess,
+			}}
 		}
 	}
 }
@@ -311,20 +384,33 @@ func (model Model) load() tea.Msg {
 	return overviewMsg{overview: overview, err: err}
 }
 
+// rows lists the skills shown: hub skills first, then skills outside the hub, narrowed by the filter.
 func (model Model) rows() []rowVo {
 	rows := []rowVo{}
-	needle := strings.ToLower(model.filter)
+	needle := strings.ToLower(strings.TrimSpace(model.filter.Value()))
 	for _, section := range []struct {
 		inLibrary bool
 		rows      []inventory.RowDto
 	}{{true, model.overview.Library}, {false, model.overview.Unmanaged}} {
 		for _, row := range section.rows {
-			if strings.Contains(strings.ToLower(row.Name), needle) {
-				rows = append(rows, rowVo{inLibrary: section.inLibrary, row: row})
+			candidate := rowVo{inLibrary: section.inLibrary, row: row}
+			if strings.Contains(strings.ToLower(row.Name), needle) && model.shows(candidate) {
+				rows = append(rows, candidate)
 			}
 		}
 	}
 	return rows
+}
+
+func (model Model) shows(row rowVo) bool {
+	switch model.showing {
+	case showingAttention:
+		return row.needsAttention()
+	case showingMissing:
+		return row.inLibrary && len(model.overview.Assistants) > 0 && !row.row.States[model.overview.Assistants[model.column].Key].Has()
+	default:
+		return true
+	}
 }
 
 func (model Model) selected() (rowVo, bool) {
@@ -335,18 +421,23 @@ func (model Model) selected() (rowVo, bool) {
 	return rows[model.cursor], true
 }
 
-func pad(text string, width int) string {
-	length := lipgloss.Width(text)
-	if length >= width {
-		return text + " "
+// assistantsIn lists the assistants whose cell for row is in one of states.
+func (model Model) assistantsIn(row rowVo, states ...inventory.State) []provider.Assistant {
+	assistants := []provider.Assistant{}
+	for _, column := range model.overview.Assistants {
+		for _, state := range states {
+			if row.row.States[column.Key] == state {
+				assistants = append(assistants, column.Key)
+			}
+		}
 	}
-	return text + strings.Repeat(" ", width-length)
+	return assistants
 }
 
-func trimLast(text string) string {
-	runes := []rune(text)
-	if len(runes) == 0 {
+// shortPath shows the home folder as ~ wherever it appears in text.
+func (model Model) shortPath(text string) string {
+	if model.dependencies.HomeDirectory == "" {
 		return text
 	}
-	return string(runes[:len(runes)-1])
+	return strings.ReplaceAll(text, filepath.Clean(model.dependencies.HomeDirectory)+string(filepath.Separator), "~"+string(filepath.Separator))
 }

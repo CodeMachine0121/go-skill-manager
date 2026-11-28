@@ -62,13 +62,16 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	inventoryUseCase := inventory.NewInventoryUseCase(catalog, libraryUseCase)
 	output := terminal.NewHomeAbbreviatingWriter(request.Output, request.HomeDirectory)
 	prompter := terminal.NewPrompter(request.Context, request.Input, output, request.Interactive)
-	screen := tui.Dependencies{Inventory: inventoryUseCase, Library: libraryUseCase, Adoption: adoptionUseCase, GitImport: gitImportUseCase}
+	screen := tui.Dependencies{
+		Inventory: inventoryUseCase, Library: libraryUseCase, Adoption: adoptionUseCase, GitImport: gitImportUseCase,
+		HomeDirectory: request.HomeDirectory, LibraryDirectory: library,
+	}
 
 	root := cli.NewRootCommand(cli.RootRequest{
 		Version:     request.Version,
 		Interactive: request.Interactive,
 		OpenScreen: func(ctx context.Context) error {
-			// The screen draws with fixed column widths, so it gets the unabbreviated output.
+			// The screen measures every line it draws and abbreviates the home folder itself, so it gets the raw output.
 			return tui.Run(ctx, screen, request.Input, request.Output)
 		},
 		Commands: []*cobra.Command{
