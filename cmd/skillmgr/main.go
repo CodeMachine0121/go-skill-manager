@@ -1,31 +1,42 @@
-// Command skillmgr keeps AI-agent skills in one hub directory and links them
-// into Claude Code, Codex and Antigravity CLI.
+// Command skillmgr keeps AI-agent skills in one library folder (~/.skills) and
+// links them into Claude Code, Codex and Antigravity.
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
 
-	"github.com/CodeMachine0121/skill-manager/internal/cli"
+	"golang.org/x/term"
 )
 
 // version is overridden at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// main is the composition root: it is the only place that resolves the home
-// directory and wires concrete implementations into use cases and commands.
+// main is the composition root: the only place that reads the process environment.
 func main() {
 	homeDirectory, err := os.UserHomeDir()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "skillmgr: cannot resolve home directory:", err)
 		os.Exit(1)
 	}
-
-	rootCommand := cli.NewRootCommand(cli.RootRequest{
+	application, err := newApplication(applicationRequest{
 		Version:       version,
 		HomeDirectory: homeDirectory,
+		Input:         os.Stdin,
+		Output:        os.Stdout,
+		Interactive:   term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())),
+		GitExecutable: "git",
 	})
-	if err := rootCommand.Execute(); err != nil {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "skillmgr:", err)
+		os.Exit(1)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	err = application.ExecuteContext(ctx)
+	stop()
+	if err != nil {
 		os.Exit(1)
 	}
 }

@@ -1,0 +1,102 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+
+	"github.com/CodeMachine0121/skill-manager/internal/adoption"
+	"github.com/CodeMachine0121/skill-manager/internal/cli"
+	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
+	"github.com/CodeMachine0121/skill-manager/internal/hub"
+	"github.com/CodeMachine0121/skill-manager/internal/infrastructure/git"
+	"github.com/CodeMachine0121/skill-manager/internal/infrastructure/registrystore"
+	"github.com/CodeMachine0121/skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/skill-manager/internal/terminal"
+)
+
+const libraryFolder = ".skills"
+
+// applicationRequest is everything the process provides to the application.
+type applicationRequest struct {
+	Version       string
+	HomeDirectory string
+	Input         io.Reader
+	Output        io.Writer
+	Interactive   bool
+	GitExecutable string
+}
+
+// configurationFile is ~/.skills/.skillmgr/config.json.
+type configurationFile struct {
+	// SkillDirectories overrides where connections are placed for an assistant, e.g. {"codex": "/path"}.
+	SkillDirectories map[string]string `json:"skillDirectories"`
+}
+
+// newApplication wires every concrete type: registry and git proxy, the assistant catalog, the use cases, and
+// the commands that drive them.
+func newApplication(request applicationRequest) (*cobra.Command, error) {
+	library := filepath.Join(request.HomeDirectory, libraryFolder)
+	metadata := filepath.Join(library, hub.MetadataDirectory)
+	overrides, err := loadConfiguration(filepath.Join(metadata, "config.json"))
+	if err != nil {
+		return nil, err
+	}
+	catalog := provider.NewCatalogDomain(request.HomeDirectory, overrides)
+	registry := registrystore.NewRegistryRepository(filepath.Join(metadata, "registry.json"))
+	libraryUseCase := hub.NewLibraryUseCase(registry, catalog, library)
+	adoptionUseCase := adoption.NewAdoptionUseCase(catalog, libraryUseCase)
+	gitImportUseCase := gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy(request.GitExecutable), libraryUseCase, filepath.Join(metadata, "cache"))
+	inventoryUseCase := inventory.NewInventoryUseCase(catalog, libraryUseCase)
+	prompter := terminal.NewPrompter(request.Input, request.Output, request.Interactive)
+
+	root := cli.NewRootCommand(cli.RootRequest{
+		Version:     request.Version,
+		Interactive: request.Interactive,
+		Commands: []*cobra.Command{
+			cli.NewAddCommand(cli.AddDependencies{
+				Adoption: adoptionUseCase, GitImport: gitImportUseCase, Catalog: catalog, Prompter: prompter, HomeDirectory: request.HomeDirectory,
+			}),
+			inventory.NewListCommand(inventoryUseCase),
+			hub.NewLinkCommand(libraryUseCase, catalog, prompter),
+			hub.NewUnlinkCommand(libraryUseCase, catalog, prompter),
+			hub.NewRemoveCommand(libraryUseCase, prompter),
+			hub.NewSyncCommand(libraryUseCase),
+			gitimport.NewUpdateCommand(gitImportUseCase, prompter),
+		},
+	})
+	root.SetIn(request.Input)
+	root.SetOut(request.Output)
+	root.SetErr(request.Output)
+	return root, nil
+}
+
+func loadConfiguration(path string) (map[provider.Assistant]string, error) {
+	content, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	var configuration configurationFile
+	if err := json.Unmarshal(content, &configuration); err != nil {
+		return nil, fmt.Errorf("%s is not valid JSON: %w", path, err)
+	}
+	overrides := map[provider.Assistant]string{}
+	for key, directory := range configuration.SkillDirectories {
+		assistant, err := provider.NewAssistant(key)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		overrides[assistant] = directory
+	}
+	return overrides, nil
+}
