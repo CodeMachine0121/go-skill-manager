@@ -179,6 +179,8 @@ func (model Model) browse(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model.connectEverywhere()
 	case "u":
 		return model.disconnectEverywhere()
+	case "d":
+		return model.remove()
 	case "enter":
 		return model.adopt()
 	}
@@ -297,6 +299,38 @@ func (model Model) disconnectEverywhere() (tea.Model, tea.Cmd) {
 		func(dryRun bool) (hub.ChangeReportDto, error) {
 			return model.dependencies.Library.Disconnect(model.ctx, hub.DisconnectionRequest{Skill: selected.row.Name, Assistants: assistants, DryRun: dryRun})
 		}))
+}
+
+// remove asks whether to delete the selected hub skill or return it to where it came from, then previews that.
+func (model Model) remove() (tea.Model, tea.Cmd) {
+	selected, ok := model.selected()
+	if !ok {
+		return model, nil
+	}
+	name := selected.row.Name
+	if !selected.inLibrary {
+		model.status = statusVo{text: name + " is not in the hub; there is nothing to remove", tone: toneInfo}
+		return model, nil
+	}
+	deleting := "Delete it from the hub"
+	if selected.row.Kind == string(hub.KindLinked) {
+		deleting = "Take it out of the hub; its folder stays"
+	}
+	model.dialog = dialogModel{
+		open: true, title: "Remove " + name + " from the hub?", choices: []string{deleting, "Return it to the assistant it came from"},
+		lines: []string{"Every assistant loses its link to it."},
+		confirm: func(current Model, choice int) (Model, tea.Cmd) {
+			restore := choice == 1
+			title := "Remove " + name + " from the hub?"
+			if restore {
+				title = "Return " + name + " to where it came from?"
+			}
+			return current.start("Planning…", current.plan(title, func(dryRun bool) (hub.ChangeReportDto, error) {
+				return current.dependencies.Library.Remove(current.ctx, hub.RemovalRequest{Skill: name, Restore: restore, Confirmed: true, DryRun: dryRun})
+			}))
+		},
+	}
+	return model, nil
 }
 
 // adopt looks up a skill outside the hub; resolved then shows what adopting it would change.

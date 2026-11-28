@@ -288,6 +288,105 @@ func TestScreen_AdoptWhenSeveralAssistantsHaveTheSkill(t *testing.T) {
 	assert.True(t, info.IsDir())
 }
 
+func TestScreen_RemoveDeletesAHubSkillAfterAsking(t *testing.T) {
+	s := newScreen(t, nil)
+	s.admit("clarify", provider.Claude)
+
+	s.press("d")
+	choosing := s.view()
+	s.press("enter")
+	planned := s.view()
+	deletedBeforeAnswer := !s.exists(".skills/clarify")
+	s.press("y")
+
+	assert.Contains(t, choosing, "Remove clarify from the hub?")
+	assert.Contains(t, choosing, "▸ Delete it from the hub")
+	assert.Contains(t, choosing, "Return it to the assistant it came from")
+	assert.Contains(t, planned, "delete clarify from the library")
+	assert.Contains(t, planned, "disconnect Claude Code")
+	assert.False(t, deletedBeforeAnswer)
+	assert.False(t, s.exists(".skills/clarify"))
+	assert.False(t, s.exists(".claude/skills/clarify"))
+	assert.NotContains(t, s.view(), "IN HUB · 1")
+}
+
+func TestScreen_RemoveReturnsAnAdoptedSkillToItsAssistant(t *testing.T) {
+	s := newScreen(t, map[string]string{".claude/skills/my-notes/SKILL.md": skillFile("my-notes")})
+	s.press("enter", "y")
+
+	s.press("d", "down", "enter")
+	planned := s.view()
+	s.press("y")
+
+	assert.Contains(t, planned, "Return my-notes to where it came from?")
+	assert.Contains(t, planned, "return my-notes to ~/.claude/skills/my-notes")
+	assert.False(t, s.exists(".skills/my-notes"))
+	info, err := os.Lstat(filepath.Join(s.home, ".claude/skills/my-notes"))
+	require.NoError(t, err)
+	assert.True(t, info.IsDir())
+	assert.Contains(t, s.view(), "NOT IN HUB · 1")
+}
+
+func TestScreen_RemoveRefusalsAndCancelling(t *testing.T) {
+	tests := []struct {
+		name     string
+		files    map[string]string
+		arrange  func(s *screen)
+		keys     []string
+		expected string
+		kept     string
+	}{
+		{
+			name:     "a skill outside the hub has nothing to remove",
+			files:    map[string]string{".claude/skills/my-notes/SKILL.md": skillFile("my-notes")},
+			keys:     []string{"d"},
+			expected: "my-notes is not in the hub; there is nothing to remove",
+			kept:     ".claude/skills/my-notes",
+		},
+		{
+			name:     "cancelling the choice changes nothing",
+			arrange:  func(s *screen) { s.admit("clarify") },
+			keys:     []string{"d", "esc"},
+			expected: "Cancelled; nothing changed",
+			kept:     ".skills/clarify",
+		},
+		{
+			name:     "cancelling the plan changes nothing",
+			arrange:  func(s *screen) { s.admit("clarify") },
+			keys:     []string{"d", "enter", "n"},
+			expected: "Cancelled; nothing changed",
+			kept:     ".skills/clarify",
+		},
+		{
+			name:     "a skill that did not come from an assistant cannot be returned",
+			arrange:  func(s *screen) { s.admit("clarify") },
+			keys:     []string{"d", "down", "enter"},
+			expected: "nowhere to return it",
+			kept:     ".skills/clarify",
+		},
+		{
+			name:     "a linked skill keeps its folder",
+			arrange:  func(s *screen) { s.admitContent("prd", skillFile("prd"), hub.PlacementLink) },
+			keys:     []string{"d"},
+			expected: "Take it out of the hub; its folder stays",
+			kept:     ".skills/prd",
+		},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			s := newScreen(t, testCase.files)
+			if testCase.arrange != nil {
+				testCase.arrange(s)
+			}
+
+			s.press(testCase.keys...)
+
+			assert.Contains(t, s.view(), testCase.expected)
+			assert.True(t, s.exists(testCase.kept))
+		})
+	}
+}
+
 func TestScreen_AnAssistantsOwnSkillIsLeftAlone(t *testing.T) {
 	s := newScreen(t, map[string]string{".agents/skills/clarify/SKILL.md": skillFile("clarify")})
 	s.admit("clarify")

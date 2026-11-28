@@ -331,7 +331,7 @@ func (model Model) keyLine() string {
 			if action := selected.action(selected.row.States[model.overview.Assistants[model.column].Key]); strings.HasPrefix(action, "space ") {
 				keys = append(keys, [2]string{"space", strings.TrimPrefix(action, "space ")})
 			}
-			keys = append(keys, [2]string{"a", "link all"}, [2]string{"u", "unlink all"})
+			keys = append(keys, [2]string{"a", "link all"}, [2]string{"u", "unlink all"}, [2]string{"d", "remove"})
 		} else {
 			keys = append(keys, [2]string{"enter", "adopt"})
 		}
@@ -357,7 +357,7 @@ func (model Model) helpView(width int) string {
 	groups := []group{
 		{"MOVE", [][2]string{{"↑↓ j k", "choose a skill"}, {"←→ h l tab", "choose an assistant"}, {"pgup pgdn", "page up or down"}, {"home end", "first or last skill"}}},
 		{"LINK", [][2]string{{"space", "link or unlink a cell"}, {"a", "link everywhere"}, {"u", "unlink everywhere (asks)"}}},
-		{"HUB", [][2]string{{"enter", "adopt into hub (asks)"}, {"g", "import from a repository"}}},
+		{"HUB", [][2]string{{"enter", "adopt into hub (asks)"}, {"d", "remove from hub (asks)"}, {"g", "import from a repository"}}},
 		{"VIEW", [][2]string{{"/", "filter by name"}, {"f", "cycle what is shown"}, {"esc", "show every skill"}, {"r", "refresh"}}},
 	}
 	column := width / 2

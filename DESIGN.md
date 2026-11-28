@@ -273,6 +273,7 @@ pdf                                ·       ●      ·
 | `space` | 在 Hub skill 的格子上建立 / 移除連結 |
 | `a` / `u` | 連到所有 provider / 從所有 provider 移除（先顯示計畫再確認） |
 | `enter` | 收編「not in hub」的 skill：多個 provider 都有時先選來源，再顯示計畫，按 `y` 才搬移 |
+| `d` | 移除 Hub skill（同 `remove`）：先選「刪除」（linked 只移出 Hub、保留原資料夾）或「搬回原 provider」（同 `--restore`），再顯示計畫，按 `y` 才執行 |
 | `g` | 匯入精靈：Repository → Skills（勾選，已在 Hub 的不可選）→ Assistants（勾選要連結的 provider）→ Review（dry-run 計畫）→ Enter 匯入 |
 | `/`、`f`、`esc` | 名稱篩選；循環「全部 / 需要注意 / 目前 provider 缺少的」；清除篩選 |
 | `?`、`r`、`q` | 按鍵說明卡、重新整理、離開 |
