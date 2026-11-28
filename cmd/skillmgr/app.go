@@ -30,8 +30,12 @@ const libraryFolder = ".skills"
 // applicationRequest is everything the process provides to the application.
 type applicationRequest struct {
 	// Context is cancelled when the developer interrupts (Ctrl-C).
-	Context       context.Context
-	Version       string
+	Context context.Context
+	// Version is the version stamped in at build time; empty when none was.
+	Version string
+	// ModuleVersion is the version Go recorded for this module: a tag such as v1.2.3 for `go install ...@v1.2.3`,
+	// "(devel)" for a build from a checkout.
+	ModuleVersion string
 	HomeDirectory string
 	Input         io.Reader
 	Output        io.Writer
@@ -48,6 +52,13 @@ type configurationFile struct {
 // newApplication wires every concrete type: registry and git proxy, the assistant catalog, the use cases, and
 // the commands that drive them.
 func newApplication(request applicationRequest) (*cobra.Command, error) {
+	shownVersion := request.Version
+	if shownVersion == "" {
+		shownVersion = "dev"
+		if request.ModuleVersion != "" && request.ModuleVersion != "(devel)" {
+			shownVersion = request.ModuleVersion
+		}
+	}
 	library := filepath.Join(request.HomeDirectory, libraryFolder)
 	metadata := filepath.Join(library, hub.MetadataDirectory)
 	overrides, err := loadConfiguration(filepath.Join(metadata, "config.json"), request.HomeDirectory)
@@ -68,7 +79,7 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	}
 
 	root := cli.NewRootCommand(cli.RootRequest{
-		Version:     request.Version,
+		Version:     shownVersion,
 		Interactive: request.Interactive,
 		OpenScreen: func(ctx context.Context) error {
 			// The screen measures every line it draws and abbreviates the home folder itself, so it gets the raw output.

@@ -559,3 +559,32 @@ func TestApplication_PathsUnderHomeAreShownWithATilde(t *testing.T) {
 	assert.NotContains(t, output, s.home)
 	assert.ErrorContains(t, err, "no assistant has a skill named missing")
 }
+
+func TestApplication_ShowsItsVersion(t *testing.T) {
+	tests := []struct {
+		name          string
+		version       string
+		moduleVersion string
+		expected      string
+	}{
+		{name: "a version stamped at build time wins", version: "v0.2.0-3-gabc", moduleVersion: "v0.1.0", expected: "skillmgr version v0.2.0-3-gabc\n"},
+		{name: "go install reports the module version it fetched", moduleVersion: "v0.1.1", expected: "skillmgr version v0.1.1\n"},
+		{name: "a build from a checkout without a stamp is dev", moduleVersion: "(devel)", expected: "skillmgr version dev\n"},
+		{name: "without any build information it is dev", expected: "skillmgr version dev\n"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			output := new(bytes.Buffer)
+			application, err := newApplication(applicationRequest{
+				Context: context.Background(), Version: testCase.version, ModuleVersion: testCase.moduleVersion,
+				HomeDirectory: t.TempDir(), Input: strings.NewReader(""), Output: output, GitExecutable: "git",
+			})
+			require.NoError(t, err)
+			application.SetArgs([]string{"--version"})
+
+			require.NoError(t, application.ExecuteContext(context.Background()))
+
+			assert.Equal(t, testCase.expected, output.String())
+		})
+	}
+}
