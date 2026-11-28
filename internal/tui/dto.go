@@ -21,6 +21,7 @@ const (
 	modeBrowse mode = iota
 	modeFilter
 	modeImport
+	modeConfirmImport
 )
 
 type rowVo struct {
@@ -35,4 +36,9 @@ type overviewMsg struct {
 
 type actionMsg struct {
 	status string
+}
+
+type fetchedMsg struct {
+	preview gitimport.ImportPreviewDto
+	err     error
 }

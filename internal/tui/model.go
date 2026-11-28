@@ -42,6 +42,7 @@ type Model struct {
 	input        string
 	status       string
 	loaded       bool
+	pending      gitimport.ImportPreviewDto
 }
 
 // NewModel builds the screen.
@@ -72,12 +73,27 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case actionMsg:
 		model.status = message.status
 		return model, model.load
+	case fetchedMsg:
+		if message.err != nil {
+			model.status = "Error: " + message.err.Error()
+			return model, nil
+		}
+		model.pending = message.preview
+		model.mode = modeConfirmImport
+		model.status = fmt.Sprintf("Import %d skills and %d slash commands from %s? Nothing is given to any assistant yet. [y/N]",
+			len(message.preview.Skills), len(message.preview.Commands), message.preview.Repository)
+		if len(message.preview.Excluded) > 0 {
+			model.status += "  (not included: " + strings.Join(message.preview.Excluded, ", ") + ")"
+		}
+		return model, nil
 	case tea.KeyMsg:
 		switch model.mode {
 		case modeFilter:
 			return model.typeFilter(message), nil
 		case modeImport:
 			return model.typeImport(message)
+		case modeConfirmImport:
+			return model.confirmImport(message)
 		default:
 			return model.browse(message)
 		}
@@ -199,9 +215,21 @@ func (model Model) typeImport(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		model.mode = modeBrowse
 		reference := strings.TrimSpace(model.input)
 		model.status = "Downloading " + reference + "…"
-		return model, model.importRepository(reference)
+		return model, model.fetch(reference)
 	}
 	return model, nil
+}
+
+func (model Model) confirmImport(key tea.KeyMsg) (tea.Model, tea.Cmd) {
+	model.mode = modeBrowse
+	if key.String() != "y" {
+		model.status = "Import cancelled; nothing changed"
+		return model, nil
+	}
+	preview := model.pending
+	return model, model.run(func() (hub.ChangeReportDto, error) {
+		return model.dependencies.GitImport.Import(model.ctx, gitimport.ImportRequest{Preview: preview})
+	})
 }
 
 func (model Model) toggle() (tea.Model, tea.Cmd) {
@@ -251,14 +279,12 @@ func (model Model) takeIn() (tea.Model, tea.Cmd) {
 	})
 }
 
-func (model Model) importRepository(reference string) tea.Cmd {
-	return model.run(func() (hub.ChangeReportDto, error) {
+// fetch downloads the repository so its contents can be shown before anything is imported.
+func (model Model) fetch(reference string) tea.Cmd {
+	return func() tea.Msg {
 		preview, err := model.dependencies.GitImport.Fetch(model.ctx, gitimport.FetchRequest{Reference: reference})
-		if err != nil {
-			return hub.ChangeReportDto{}, err
-		}
-		return model.dependencies.GitImport.Import(model.ctx, gitimport.ImportRequest{Preview: preview})
-	})
+		return fetchedMsg{preview: preview, err: err}
+	}
 }
 
 // run performs an action in the background and reports its outcome in the status line.

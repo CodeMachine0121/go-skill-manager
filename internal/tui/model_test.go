@@ -249,10 +249,23 @@ func TestScreen_ImportFromARepository(t *testing.T) {
 		s.press(string(character))
 	}
 	s.press("enter")
+	asked := s.view()
+	importedBeforeAnswer := s.exists(".skills/react")
+	s.press("y")
+	imported := s.exists(".skills/react")
+	s.press("g")
+	for _, character := range "file://" + work {
+		s.press(string(character))
+	}
+	s.press("enter", "n")
+	cancelled := s.view()
 	s.press("g", "n", "o", "/", "w", "h", "e", "r", "e", "enter")
 
 	assert.Contains(t, typing, "import from (owner/repo or address): ▏")
-	assert.True(t, s.exists(".skills/react"))
+	assert.Contains(t, asked, "Import 1 skills and 0 slash commands from team/skills? Nothing is given to any assistant yet. [y/N]")
+	assert.False(t, importedBeforeAnswer)
+	assert.True(t, imported)
+	assert.Contains(t, cancelled, "Import cancelled; nothing changed")
 	assert.Contains(t, s.view(), "Error: ")
 }
 
@@ -355,4 +368,13 @@ func TestScreen_MoreStatuses(t *testing.T) {
 	assert.Contains(t, skipped, "Codex needs a name stated in the skill's own SKILL.md")
 	assert.Contains(t, typing, " filter: v▏")
 	assert.Contains(t, s.view(), "Error: no assistant has a skill named vanishing")
+}
+
+func TestScreen_ImportPreviewListsPartsNotTaken(t *testing.T) {
+	s := newScreen(t, nil)
+	model := s.model.(Model)
+
+	updated, _ := model.Update(fetchedMsg{preview: gitimport.ImportPreviewDto{Repository: "team/tools", Excluded: []string{"hooks"}}})
+
+	assert.Contains(t, updated.View(), "(not included: hooks)")
 }
