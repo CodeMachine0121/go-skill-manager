@@ -14,6 +14,7 @@ import (
 	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
 	"github.com/CodeMachine0121/skill-manager/internal/hub"
 	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/skill-manager/internal/skill"
 	"github.com/CodeMachine0121/skill-manager/internal/terminal"
 )
 
@@ -43,7 +44,7 @@ func NewAddCommand(dependencies AddDependencies) *cobra.Command {
 		Use:   "add [name | path | owner/repo | url]",
 		Short: "Take in a skill an assistant already has, a local folder, or skills from a repository",
 		Long: "With a skill name, take in the skill an assistant already has.\n" +
-			"With a folder, take in the skills and slash commands it holds (they stay where they are).\n" +
+			"With a folder (written as ./dir, /path or ~/path), take in the skills and slash commands it holds (they stay where they are).\n" +
 			"With owner/repo or a repository address, download it and import the skills you choose.\n" +
 			"With nothing, pick from the skills assistants have that the library does not hold yet.",
 		Args: cobra.MaximumNArgs(1),
@@ -74,12 +75,15 @@ type addFlow struct {
 }
 
 func (flow addFlow) run(ctx context.Context, input string) error {
+	_, nameErr := skill.NewNameVo(input)
 	switch {
 	case input == "":
 		return flow.addExisting(ctx, adoption.ResolveRequest{})
-	case flow.isPath(input):
+	case flow.isExplicitPath(input):
 		return flow.addExisting(ctx, adoption.ResolveRequest{Path: flow.absolute(input)})
-	case strings.ContainsAny(input, "/:@"):
+	case nameErr != nil && flow.exists(input):
+		return flow.addExisting(ctx, adoption.ResolveRequest{Path: flow.absolute(input)})
+	case nameErr != nil:
 		return flow.addFromRepository(ctx, input)
 	default:
 		from := provider.Assistant("")
@@ -254,10 +258,13 @@ func (flow addFlow) reportExcluded(excluded []string) {
 	}
 }
 
-func (flow addFlow) isPath(input string) bool {
-	if input == "~" || strings.HasPrefix(input, "~/") || filepath.IsAbs(input) || strings.HasPrefix(input, ".") {
-		return true
-	}
+// isExplicitPath reports whether input is written as a path: ".", "..", "./x", "/x" or "~/x". A bare word is a
+// skill name even when the current folder happens to contain an entry with that name.
+func (flow addFlow) isExplicitPath(input string) bool {
+	return input == "~" || strings.HasPrefix(input, "~/") || filepath.IsAbs(input) || strings.HasPrefix(input, ".")
+}
+
+func (flow addFlow) exists(input string) bool {
 	_, err := os.Stat(input)
 	return err == nil
 }

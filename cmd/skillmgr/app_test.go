@@ -514,3 +514,22 @@ func TestApplication_InteractiveScreen(t *testing.T) {
 	assert.Contains(t, opened, " skillmgr ")
 	assert.Contains(t, command, " skillmgr ")
 }
+
+func TestApplication_AddByNameFromInsideAFolderWithThatName(t *testing.T) {
+	s := newSession(t)
+	s.write(map[string]string{".claude/skills/my-notes/SKILL.md": skillFile("my-notes"), "work/pack/beta/SKILL.md": skillFile("beta")})
+	previous, err := os.Getwd()
+	require.NoError(t, err)
+	require.NoError(t, os.Chdir(s.path(".claude/skills")))
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+
+	s.mustRun("", "add", "my-notes")
+	require.NoError(t, os.Chdir(s.home))
+	relative := s.mustRun("", "add", "work/pack")
+
+	assert.Equal(t, s.path(".skills/my-notes"), s.linkTarget(".claude/skills/my-notes"))
+	info, err := os.Lstat(s.path(".skills/my-notes"))
+	require.NoError(t, err)
+	assert.True(t, info.IsDir(), "my-notes should be moved in as an owned skill, not linked")
+	assert.Contains(t, relative, "link beta into the library")
+}
