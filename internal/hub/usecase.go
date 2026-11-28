@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/CodeMachine0121/skill-manager/internal/provider"
 	"github.com/CodeMachine0121/skill-manager/internal/skill"
@@ -17,16 +18,20 @@ type LibraryUseCase struct {
 	repository iRegistryRepository
 	catalog    provider.CatalogDomain
 	root       string
+	// changing serialises changes, so two changes never load the same registry and overwrite each other's save.
+	changing *sync.Mutex
 }
 
 // NewLibraryUseCase builds the library rooted at root.
 func NewLibraryUseCase(repository iRegistryRepository, catalog provider.CatalogDomain, root string) *LibraryUseCase {
-	return &LibraryUseCase{repository: repository, catalog: catalog, root: root}
+	return &LibraryUseCase{repository: repository, catalog: catalog, root: root, changing: new(sync.Mutex)}
 }
 
 // Admit takes skills into the library and connects them. Skills that break a rule are rejected and reported in
 // the returned error; the others are still taken in, all together or not at all.
 func (useCase *LibraryUseCase) Admit(ctx context.Context, request AdmitRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -56,6 +61,8 @@ func (useCase *LibraryUseCase) Admit(ctx context.Context, request AdmitRequest) 
 
 // Connect gives a library skill to assistants.
 func (useCase *LibraryUseCase) Connect(ctx context.Context, request ConnectionRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -82,6 +89,8 @@ func (useCase *LibraryUseCase) Connect(ctx context.Context, request ConnectionRe
 
 // Disconnect takes a library skill away from assistants; the skill stays in the library.
 func (useCase *LibraryUseCase) Disconnect(ctx context.Context, request DisconnectionRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -117,6 +126,8 @@ func (useCase *LibraryUseCase) Disconnect(ctx context.Context, request Disconnec
 
 // Remove takes a skill out of the library: every connection goes, and the skill is deleted or returned to where it came from.
 func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -163,6 +174,8 @@ func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalReques
 
 // Replace swaps an owned skill's content for a newer version, keeping its connections.
 func (useCase *LibraryUseCase) Replace(ctx context.Context, request ReplacementRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -192,6 +205,8 @@ func (useCase *LibraryUseCase) Replace(ctx context.Context, request ReplacementR
 // Repair rebuilds generated skills whose slash command changed, forgets skills whose folder is gone, and fixes
 // the connections skillmgr created.
 func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err

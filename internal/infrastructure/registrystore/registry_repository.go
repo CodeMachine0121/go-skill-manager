@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/CodeMachine0121/skill-manager/internal/hub"
 )
@@ -52,7 +53,7 @@ func (repository *RegistryRepository) Save(_ context.Context, record hub.Registr
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", directory, err)
 	}
-	temporary := repository.path + ".tmp"
+	temporary := fmt.Sprintf("%s.%d-%d.tmp", repository.path, os.Getpid(), time.Now().UnixNano())
 	if err := os.WriteFile(temporary, append(content, '\n'), 0o644); err != nil {
 		return fmt.Errorf("create temporary registry %s: %w", temporary, err)
 	}
