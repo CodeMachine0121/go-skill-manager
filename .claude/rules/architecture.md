@@ -1,0 +1,123 @@
+# Architecture — Go CLI, package by feature
+
+All code for one business capability — its models, behaviour, the interfaces it consumes, its CLI entry point and its tests — lives in **one package under `internal/`**. High cohesion, no cross-folder jumping, no import cycles.
+
+## Directory layout
+
+```text
+skill-manager/
+├── cmd/
+│   └── skillmgr/
+│       └── main.go          # composition root: build config, wire dependencies, run the root command
+├── internal/
+│   ├── skill/               # shared domain: SKILL.md parsing, frontmatter, compatibility checks
+│   ├── provider/            # shared domain: Claude Code / Codex / Antigravity paths and link rules
+│   ├── hub/                 # feature: ~/.skills, registry, link / unlink / remove
+│   ├── adoption/            # feature: bring an existing provider skill into the hub
+│   ├── gitimport/           # feature: analyse a GitHub repo and import its skills
+│   ├── inventory/           # feature: `ls` — skills × providers matrix
+│   ├── tui/                 # delivery: Bubble Tea matrix (calls feature use cases, owns no business rules)
+│   ├── cli/                 # delivery: root cobra command, global flags, output formatting
+│   ├── infrastructure/      # implementations of interfaces declared by features
+│   │   ├── git/             #   GitRepositoryProxy (shells out to git)
+│   │   └── registrystore/   #   RegistryRepository (JSON file under ~/.skills/.skillmgr/)
+│   └── utilities/           # last-resort technical helpers only (see code-style.md); empty by default
+├── test/                    # end-to-end tests: build the binary, run it against a temp $HOME
+├── testdata/                # fixture skills, plugins and repositories
+├── docs/                    # human-facing documents (overview page, ADRs)
+├── DESIGN.md                # product design — the source of truth for behaviour
+├── Makefile
+├── .golangci.yml
+└── go.mod
+```
+
+- **No `pkg/`.** This is an application, not a library. Everything is under `internal/`.
+- A new feature gets a new folder under `internal/`. Do not grow a package called `common`, `shared`, `core`, `base` or `misc`.
+
+## Files inside a feature package
+
+| File | Role | Rule |
+| :--- | :--- | :--- |
+| `entity.go` | Entity | Persisted shape (e.g. a registry record). **Fields and serialization tags only.** May carry `ToDomain()` / `ToDto()` shape conversions. |
+| `domain.go` | Domain model | `XxxDomain` suffix. **All calculations, validation and state transitions live here.** Built with `NewXxxDomain(...)`, which normalises its input. No interface for it. |
+| `dto.go` | Input / output shapes | Data only. `XxxRequest` for what a command receives, `XxxDto` for what a use case returns. |
+| `repository.go` / `proxy.go` | Consumed interfaces | Declared by **the consumer** (this package). Unexported. See [naming.md](naming.md). |
+| `*_mock.go` | Mocks | `testify/mock` mocks of the interfaces above. |
+| `usecase.go` | Business logic | **struct + methods**, built with `NewXxxUseCase(...)`, dependencies injected. |
+| `cli.go` | CLI entry point | `NewXxxCommand(useCase) *cobra.Command`. Parses flags into a `Request`, calls the use case, renders the DTO. No business rules. |
+| `*_test.go` | Tests | Same package. See [testing.md](testing.md). |
+
+A file only exists when it has something to hold. A feature with nothing persisted has no `entity.go`.
+
+Call chain inside a use case:
+
+```text
+cli.go → Request → UseCase
+UseCase → repository/proxy interface → entity → entity.ToDomain() → domain behaviour
+        → domain.ToEntity() to persist / domain.ToDto() to return → cli.go renders it
+```
+
+Entities and domain models never reach `cli.go` or `tui/`; they are converted to DTOs first.
+
+## Dependency direction
+
+```text
+cmd/skillmgr ──► cli, tui ──► features (hub, adoption, gitimport, inventory) ──► skill, provider
+                                   ▲
+infrastructure ────────────────────┘   (implements interfaces declared by features)
+```
+
+- Dependencies point **towards the business core**. `skill` and `provider` import nothing from this module.
+- Features may import `skill` and `provider`, and may call another feature's **use case** when it is genuinely the same operation (for example, `gitimport` reuses `hub` to link a freshly imported skill). They never import each other's entities.
+- `infrastructure/` imports features to implement their interfaces; features never import `infrastructure/`.
+- **`cmd/skillmgr/main.go` is the only composition root.** It is the only place that knows concrete types, reads configuration and wires `Repository / Proxy → UseCase → Command`. Nothing else constructs its own dependencies.
+- The word "port" is not used. Abstractions are called interfaces.
+
+## What gets an interface
+
+"Accept interfaces, return structs."
+
+| Thing | Interface? | Injected as |
+| :--- | :--- | :--- |
+| Talks to something outside the process: git, network, the registry file | **Yes**, declared in the consuming package | Real implementation from `main.go`; `testify/mock` in tests |
+| The filesystem under the user's home (skills, provider directories, symlinks) | **No** — it *is* the business domain of this tool | Real `os` calls against a configurable root; tests point the root at `t.TempDir()` |
+| Internal business logic (planners, frontmatter normalisation, detectors) | **No** | Real instances |
+
+Injected internal components must be **stateless** so the TUI can call them concurrently.
+
+All home-relative paths (`~/.skills`, `~/.claude/skills`, …) are resolved from a single `HomeDirectory` value created in `main.go`. Never call `os.UserHomeDir()` anywhere else.
+
+## Behaviour lives next to its data
+
+### No package-level functions acting on a model
+
+Go has no `static`, but a package-level function that takes a model and works on its fields is the same smell. Make it a method on that model.
+
+```go
+// ❌ conversion on the target, as a free function
+func SkillDomainFromEntity(record SkillRecord) SkillDomain
+
+// ✅ conversion on the source
+func (record SkillRecord) ToDomain() SkillDomain
+```
+
+- **To turn A into B, write `ToB()` on A.**
+- Construction-time validation and normalisation go in `NewXxx(...)`. That is Go's constructor, not a factory.
+
+### Unexported helpers must earn their place
+
+Before adding an unexported function or method:
+
+1. **Look at where its parameters come from.** If they all belong to one type, it is that type's method — move it there and let it read its own fields.
+2. **Count its callers.**
+
+| Used by | Do |
+| :--- | :--- |
+| 2+ methods | Keep it as an unexported helper |
+| 1 method | **Inline it** |
+
+Extract only to remove duplication or because the behaviour belongs to another type. "This function is long" means a type is missing, not that a helper is.
+
+## `utilities/`
+
+The only place a helper package may live, and only for purely technical code that passes every test in [code-style.md](code-style.md#no-helper-packages). It is expected to stay empty.

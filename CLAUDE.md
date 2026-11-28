@@ -1,0 +1,58 @@
+# CLAUDE.md
+
+`skillmgr` keeps AI-agent skills in one hub directory (`~/.skills/`) and symlinks them into Claude Code, Codex and Antigravity CLI.
+Go 1.27, single binary, cobra CLI + Bubble Tea TUI.
+
+This file only tells you **what to read when**. Product behaviour is in [`DESIGN.md`](DESIGN.md); implementation rules are in [`.claude/rules/`](.claude/rules/README.md).
+
+## Before writing any code
+
+Read these two first:
+
+- [`DESIGN.md`](DESIGN.md) — what the tool does. Behaviour, vocabulary and data formats come from here; if code and design disagree, ask, then update one of them.
+- [`.claude/rules/architecture.md`](.claude/rules/architecture.md) — where code goes and which way dependencies point.
+
+## Which rule to read
+
+| I am about to… | Read |
+| :--- | :--- |
+| Decide which package or file a piece of code belongs in | [architecture.md](.claude/rules/architecture.md) |
+| Add a new feature package or command | [architecture.md](.claude/rules/architecture.md), [naming.md](.claude/rules/naming.md) |
+| Name a type, interface, file or business term | [naming.md](.claude/rules/naming.md) |
+| Add a model (entity, `Domain`, `Dto`, `Request`, `Vo`) | [architecture.md](.claude/rules/architecture.md), [naming.md](.claude/rules/naming.md) |
+| Convert one model into another | [architecture.md](.claude/rules/architecture.md) (`a.ToB()`, never a free function) |
+| Call git, the network or the registry file | [naming.md](.claude/rules/naming.md) (`Proxy` / `Repository`, consumer-declared interface) |
+| Write an unexported helper or a `utils` package | [code-style.md](.claude/rules/code-style.md) (probably don't) |
+| Handle or return an error | [code-style.md](.claude/rules/code-style.md) |
+| Move, link, unlink or delete anything under a home directory | [filesystem-safety.md](.claude/rules/filesystem-safety.md) |
+| Write a test or a mock | [testing.md](.claude/rules/testing.md) |
+
+## Non-negotiables
+
+1. **Never touch the real `$HOME`** in tests or local runs. Tests use `t.TempDir()`; manual runs use `HOME="$(mktemp -d)"`.
+2. **Only delete what the registry says we created.** Unmanaged files at a target path are reported, never overwritten.
+3. **Never move or edit files inside a git repository or a provider plugin** — those skills are `linked`.
+4. **Dependencies point to the core.** `skill` and `provider` import nothing from this module; `infrastructure/` implements interfaces declared by features; only `cmd/skillmgr/main.go` wires concrete types.
+5. **Behaviour lives next to its data.** Domain logic is a method on a `Domain` model; conversions are `source.ToTarget()`.
+6. **Interfaces describe behaviour, never data**, are declared by the consumer, and are named after the capability (`iGitRepositoryProxy`, not `iGitHubProxy`).
+7. **Test business behaviour.** Mock only interfaces, only with `testify/mock`; no hand-written fakes.
+8. **Never execute code from a skill or an imported repository.** Detection is static analysis only.
+
+## Commands
+
+```bash
+make build    # go build -o bin/skillmgr ./cmd/skillmgr
+make test     # go test -race ./...
+make lint     # golangci-lint run
+make check    # lint + test; run before calling work done
+```
+
+```bash
+HOME="$(mktemp -d)" go run ./cmd/skillmgr --help   # safe manual run
+```
+
+## Workflow
+
+- Work milestone by milestone as listed in `DESIGN.md` §9.
+- When a rule in `.claude/rules/` conflicts with what the code needs, change the rule in the same commit and say why. Code and rules must not drift.
+- Commit messages: English, Conventional Commits.
