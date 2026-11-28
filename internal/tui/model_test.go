@@ -316,7 +316,7 @@ func TestRunAndScreenCommand(t *testing.T) {
 	defer cancel()
 
 	err := Run(ctx, s.deps, strings.NewReader("q"), output)
-	command := NewScreenCommand(s.deps)
+	command := NewScreenCommand(s.deps, true)
 	command.SetIn(strings.NewReader("q"))
 	command.SetOut(new(bytes.Buffer))
 	commandErr := command.ExecuteContext(ctx)
@@ -324,8 +324,14 @@ func TestRunAndScreenCommand(t *testing.T) {
 	stop()
 	cancelledErr := Run(cancelled, s.deps, strings.NewReader(""), new(bytes.Buffer))
 
+	noTerminal := NewScreenCommand(s.deps, false)
+	noTerminal.SetOut(new(bytes.Buffer))
+	noTerminal.SetErr(new(bytes.Buffer))
+	noTerminalErr := noTerminal.ExecuteContext(ctx)
+
 	assert.NoError(t, err)
 	assert.NoError(t, commandErr)
+	assert.ErrorIs(t, noTerminalErr, ErrNoTerminal)
 	assert.Error(t, cancelledErr)
 }
 
