@@ -13,6 +13,11 @@ linters:
     - unparam
     - wrapcheck
   settings:
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            - disableStutteringCheck
     wrapcheck:
       ignore-package-globs:
         - github.com/CodeMachine0121/skill-manager/*

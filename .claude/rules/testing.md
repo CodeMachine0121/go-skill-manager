@@ -21,6 +21,7 @@
 - **Only interfaces are mocked, and only with `github.com/stretchr/testify/mock`.**
 - **No hand-written fakes.** No `fakeRegistryRepository`, no in-memory stand-ins with their own logic. A hand-written mock is acceptable only if it embeds `mock.Mock` and every method body is just `m.Called(...)`.
 - Mocks sit only at the outermost boundary: git, network, the registry file, clock.
+- The registry is mocked in `hub`'s own tests. Features built on top of `hub` (`adoption`, `gitimport`, `inventory`, CLI, TUI) drive the real library, so their tests use the real `registrystore.RegistryRepository` on a file under `t.TempDir()` — the registry is part of the library state those flows read back.
 - The filesystem is **not** mocked. It is the domain of this tool; tests run against a real temporary directory tree so symlinks, moves and permissions behave for real.
 
 ## Filesystem tests
