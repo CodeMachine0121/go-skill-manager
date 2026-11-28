@@ -90,3 +90,30 @@ func TestGitRepositoryProxy_CommitCannotBeRead(t *testing.T) {
 	assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreachable)
 	assert.ErrorContains(t, err, "read commit")
 }
+
+func TestGitRepositoryProxy_NeverPromptsOverSSH(t *testing.T) {
+	url, _ := newRepository(t)
+	tests := []struct {
+		name     string
+		ownValue string
+		expected string
+	}{
+		{name: "batch mode by default", ownValue: "", expected: "ssh -o BatchMode=yes"},
+		{name: "the developer's own setting is kept", ownValue: "ssh -i ~/.ssh/work", expected: "ssh -i ~/.ssh/work"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Setenv("GIT_SSH_COMMAND", testCase.ownValue)
+			record := filepath.Join(t.TempDir(), "ssh-command")
+			script := filepath.Join(t.TempDir(), "recording-git")
+			require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s' \"$GIT_SSH_COMMAND\" > "+record+"\nexec git \"$@\"\n"), 0o755))
+
+			_, err := NewGitRepositoryProxy(script).Clone(context.Background(), url, "", filepath.Join(t.TempDir(), "clone"))
+
+			require.NoError(t, err)
+			content, err := os.ReadFile(record)
+			require.NoError(t, err)
+			assert.Equal(t, testCase.expected, string(content))
+		})
+	}
+}

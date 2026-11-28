@@ -22,7 +22,8 @@ func NewGitRepositoryProxy(executable string) *GitRepositoryProxy {
 	return &GitRepositoryProxy{executable: executable}
 }
 
-// Clone makes a shallow clone of url at ref into destination and returns the checked-out commit.
+// Clone makes a shallow clone of url at ref into destination and returns the checked-out commit. Git never asks
+// for credentials: HTTPS prompts are off and SSH runs in batch mode unless GIT_SSH_COMMAND is already set.
 func (proxy *GitRepositoryProxy) Clone(ctx context.Context, url, ref, destination string) (string, error) {
 	arguments := []string{"clone", "--quiet", "--depth", "1"}
 	if ref != "" {
@@ -42,6 +43,9 @@ func (proxy *GitRepositoryProxy) Clone(ctx context.Context, url, ref, destinatio
 func (proxy *GitRepositoryProxy) run(ctx context.Context, arguments ...string) (string, error) {
 	command := exec.CommandContext(ctx, proxy.executable, arguments...)
 	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true")
+	if os.Getenv("GIT_SSH_COMMAND") == "" {
+		command.Env = append(command.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
+	}
 	var output, errorOutput bytes.Buffer
 	command.Stdout = &output
 	command.Stderr = &errorOutput
