@@ -88,7 +88,7 @@ func TestGitRepositoryProxy_CommitCannotBeRead(t *testing.T) {
 	_, err := NewGitRepositoryProxy(script).Clone(context.Background(), url, "", filepath.Join(t.TempDir(), "clone"))
 
 	assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreachable)
-	assert.ErrorContains(t, err, "read commit")
+	assert.ErrorContains(t, err, "git could not read the commit")
 }
 
 func TestGitRepositoryProxy_NeverPromptsOverSSH(t *testing.T) {
@@ -116,4 +116,17 @@ func TestGitRepositoryProxy_NeverPromptsOverSSH(t *testing.T) {
 			assert.Equal(t, testCase.expected, string(content))
 		})
 	}
+}
+
+func TestGitRepositoryProxy_UnreachableMessageLeadsWithTheReason(t *testing.T) {
+	_, err := NewGitRepositoryProxy("git").Clone(context.Background(), "file:///nowhere/team/repo.git", "", filepath.Join(t.TempDir(), "clone"))
+
+	require.Error(t, err)
+	assert.Regexp(t, `^the repository could not be reached: file:///nowhere/team/repo.git \(git: fatal: .+\)$`, err.Error())
+	assert.NotContains(t, err.Error(), "\n")
+}
+
+func TestFirstLine(t *testing.T) {
+	assert.Equal(t, "fatal: no", firstLine("\n  \nfatal: no\nmore", "fallback"))
+	assert.Equal(t, "fallback", firstLine(" \n", "fallback"))
 }

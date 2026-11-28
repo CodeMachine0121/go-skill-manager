@@ -30,17 +30,18 @@ func (proxy *GitRepositoryProxy) Clone(ctx context.Context, url, ref, destinatio
 		arguments = append(arguments, "--branch", ref)
 	}
 	arguments = append(arguments, "--", url, destination)
-	if _, err := proxy.run(ctx, arguments...); err != nil {
-		return "", fmt.Errorf("%s: %s: %w", url, err.Error(), gitimport.ErrRepositoryUnreachable)
+	if _, reason, err := proxy.run(ctx, arguments...); err != nil {
+		return "", fmt.Errorf("%w: %s (git: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
 	}
-	commit, err := proxy.run(ctx, "-C", destination, "rev-parse", "HEAD")
+	commit, reason, err := proxy.run(ctx, "-C", destination, "rev-parse", "HEAD")
 	if err != nil {
-		return "", fmt.Errorf("read commit of %s: %s: %w", url, err.Error(), gitimport.ErrRepositoryUnreachable)
+		return "", fmt.Errorf("%w: %s (git could not read the commit: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
 	}
 	return commit, nil
 }
 
-func (proxy *GitRepositoryProxy) run(ctx context.Context, arguments ...string) (string, error) {
+// run executes git and returns its output; on failure it also returns the most telling line git printed.
+func (proxy *GitRepositoryProxy) run(ctx context.Context, arguments ...string) (string, string, error) {
 	command := exec.CommandContext(ctx, proxy.executable, arguments...)
 	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true")
 	if os.Getenv("GIT_SSH_COMMAND") == "" {
@@ -50,11 +51,17 @@ func (proxy *GitRepositoryProxy) run(ctx context.Context, arguments ...string) (
 	command.Stdout = &output
 	command.Stderr = &errorOutput
 	if err := command.Run(); err != nil {
-		message := strings.TrimSpace(errorOutput.String())
-		if message == "" {
-			message = err.Error()
-		}
-		return "", fmt.Errorf("git %s: %s", arguments[0], message)
+		return "", firstLine(errorOutput.String(), err.Error()), err
 	}
-	return strings.TrimSpace(output.String()), nil
+	return strings.TrimSpace(output.String()), "", nil
+}
+
+// firstLine is the first non-empty line of text, or fallback when there is none.
+func firstLine(text, fallback string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed
+		}
+	}
+	return fallback
 }
