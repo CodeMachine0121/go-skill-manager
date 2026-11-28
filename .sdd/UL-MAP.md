@@ -1,0 +1,64 @@
+# Ubiquitous Language Map
+
+**Project:** skillmgr (Skill Manager)
+**Bounded Context:** Personal AI-assistant skill management
+**Maintainer:** CodeMachine0121
+**Last Updated:** 2026-11-28
+
+---
+
+## 1. Nouns & Concepts
+
+| Domain Term | Technical Name | User-Facing Label | Definition & Business Rules | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| Skill | `Skill`, `SKILL.md` | skill | A folder of instructions an assistant can use. Has a name and a description. | Confirmed |
+| Skill library | hub, `~/.skills` | library / `~/.skills` | The single personal place in the home folder where every managed skill exists once. | Confirmed |
+| Assistant | provider (`claude`, `codex`, `antigravity`) | Claude Code / Codex / Antigravity | An AI coding assistant that can use skills. Exactly three are supported. | Confirmed |
+| Owned skill | `owned` | owned | A skill whose content physically lives in the library (moved in or downloaded). | Confirmed |
+| Linked skill | `linked` | linked | A library entry that refers to a skill living elsewhere (a project under version control, a local bundle). Its files are never changed. | Confirmed |
+| Generated skill | `generated` | generated | A skill the tool made from a slash command. Rebuilt when the command changes. | Confirmed |
+| Assistant's own skill | unmanaged / native | own | A skill an assistant has that the library does not hold. Never removed by the tool. | Confirmed |
+| Connection | managed link | — | What lets an assistant use a library skill. Only connections the tool created may be removed. | Confirmed |
+| Assistant bundle | plugin | plugin | A package for an assistant that may contain skills, slash commands, hooks, tool-server settings and helper agents. Only skills and slash commands are taken. | Confirmed |
+| Slash command | command | slash command | A typed shortcut inside a bundle. Turned into a generated skill named `<bundle>--<command>`. | Confirmed |
+| Skill name | `name` | name | Lowercase letters, digits and hyphens; must match the skill's folder name; unique in the library. | Confirmed |
+| Skill origin | origin | from | Where a skill came from: an assistant, a folder on the computer, a GitHub repository, or a slash command. Needed to return or refresh it. | Confirmed |
+| Overview | inventory, `ls` | overview | Every library skill × every assistant, plus assistants' own skills not yet in the library. | Confirmed |
+| Preview | plan, `--dry-run` | preview | The list of changes shown before anything is changed. | Confirmed |
+
+---
+
+## 2. Actions & Processes
+
+| Business Action | Technical Method | Trigger | Business Impact | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| Take in a skill | adopt (`skillmgr add <name\|path>`) | Developer names or picks a skill, or gives a folder | Skill enters the library (moved, referenced or copied); its assistant keeps it | Standalone folders are moved; project / bundle skills are referenced |
+| Import from GitHub | import (`skillmgr add <owner/repo\|url>`) | Developer gives a repository | Chosen skills are copied into the library | Repository content is never run |
+| Give to an assistant | link (`skillmgr link`) | Developer chooses assistants | Assistant can use the library skill | Skipped if the assistant already has its own skill of that name |
+| Take away from an assistant | unlink (`skillmgr unlink`) | Developer chooses assistants | Assistant can no longer use it; library keeps it | |
+| Remove from library | remove (`skillmgr remove [--restore]`) | Developer removes a skill | All connections removed; owned skill deleted or returned to its origin | Linked skill's project is untouched |
+| Refresh | update (`skillmgr update`) | Developer refreshes GitHub skills | Library copy matches the repository unless the developer edited it | Developer's edits are kept by default |
+| Repair | sync (`skillmgr sync`) | Developer asks to repair | Generated skills rebuilt, broken tool-made connections removed | |
+| Show overview | `skillmgr ls`, TUI | Developer asks | Nothing changes | |
+
+---
+
+## 3. Ambiguities & Conflicts
+
+| Ambiguous Term | Meaning in Context A | Meaning in Context B | Resolution |
+| :--- | :--- | :--- | :--- |
+| add | Take in an existing skill | Import from GitHub | One command; the input decides which. In prose use "take in" vs "import". |
+| provider | Assistant (Claude Code, Codex, Antigravity) | — | Use "assistant" in business documents; `provider` in code. |
+| link | A connection to an assistant | A linked skill in the library | "Connection" for assistant access; "linked skill" for the library kind. |
+
+---
+
+## 4. External & Enum Mapping
+
+| Category | Code Value / Key | Domain Label | Description |
+| :--- | :--- | :--- | :--- |
+| Assistant | `claude` | Claude Code | Skills folder `~/.claude/skills` |
+| Assistant | `codex` | Codex | Skills folder `~/.agents/skills` |
+| Assistant | `antigravity` | Antigravity | Skills folder `~/.gemini/config/skills` |
+| Skill kind | `owned` / `linked` / `generated` | owned / linked / generated | See Nouns |
+| Overview mark | `✓` / `●` / `·` / `⚠` / `✗` | available / assistant's own / absent / unusable / broken | |
