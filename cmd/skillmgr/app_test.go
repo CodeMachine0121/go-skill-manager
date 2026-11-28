@@ -503,3 +503,14 @@ func TestApplication_UpdateOverwriteFails(t *testing.T) {
 	assert.ErrorContains(t, overwriteErr, "no description")
 	assert.Equal(t, "mine\n", readFile(t, s.path(".skills/react/SKILL.md")))
 }
+
+func TestApplication_InteractiveScreen(t *testing.T) {
+	s := newSession(t)
+	s.write(map[string]string{".claude/skills/my-notes/SKILL.md": skillFile("my-notes")})
+
+	opened := s.mustRun("q")
+	command := s.mustRun("q", "tui")
+
+	assert.Contains(t, opened, " skillmgr ")
+	assert.Contains(t, command, " skillmgr ")
+}

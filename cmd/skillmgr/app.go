@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/CodeMachine0121/skill-manager/internal/inventory"
 	"github.com/CodeMachine0121/skill-manager/internal/provider"
 	"github.com/CodeMachine0121/skill-manager/internal/terminal"
+	"github.com/CodeMachine0121/skill-manager/internal/tui"
 )
 
 const libraryFolder = ".skills"
@@ -56,10 +58,14 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	gitImportUseCase := gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy(request.GitExecutable), libraryUseCase, filepath.Join(metadata, "cache"))
 	inventoryUseCase := inventory.NewInventoryUseCase(catalog, libraryUseCase)
 	prompter := terminal.NewPrompter(request.Input, request.Output, request.Interactive)
+	screen := tui.Dependencies{Inventory: inventoryUseCase, Library: libraryUseCase, Adoption: adoptionUseCase, GitImport: gitImportUseCase}
 
 	root := cli.NewRootCommand(cli.RootRequest{
 		Version:     request.Version,
 		Interactive: request.Interactive,
+		OpenScreen: func(ctx context.Context) error {
+			return tui.Run(ctx, screen, request.Input, request.Output)
+		},
 		Commands: []*cobra.Command{
 			cli.NewAddCommand(cli.AddDependencies{
 				Adoption: adoptionUseCase, GitImport: gitImportUseCase, Catalog: catalog, Prompter: prompter, HomeDirectory: request.HomeDirectory,
@@ -70,6 +76,7 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 			hub.NewRemoveCommand(libraryUseCase, prompter),
 			hub.NewSyncCommand(libraryUseCase),
 			gitimport.NewUpdateCommand(gitImportUseCase, prompter),
+			tui.NewScreenCommand(screen),
 		},
 	})
 	root.SetIn(request.Input)
