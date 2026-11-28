@@ -102,7 +102,7 @@ AC-55, BR-1 and NFR-1..3 show the re-audit after the follow-up tests (see Resolu
 |------|-------------|---------|
 | `cmd/skillmgr/app.go` `loadConfiguration` | Reads `~/.skills/.skillmgr/config.json` to override where an assistant's connections are placed | undocumented in the PRD (it is the "places must be configurable" mitigation from PRD §7 Known Risks); not out of scope |
 | `internal/cli/add.go` `--from`, `--ref` flags | Choose the assistant to take a shared name from; choose a repository branch or tag | undocumented options supporting US-01 / US-05; not out of scope |
-| `internal/tui` `g` key | Imports a whole repository from the screen without choosing skills or assistants | follows PRD §5 key list; behaviour (imports everything, connects nothing) is not specified — reconcile |
+| `internal/tui` `g` key | Downloads a repository, previews how many skills and slash commands it holds (and the parts not taken), and on `y` imports all of them without connecting any assistant | follows PRD §5 key list and its preview-then-confirm rule; choosing individual skills on the screen is not specified — use `skillmgr add <repo>` for that |
 
 No orphan implements an Out of Scope item (no assistant beyond the three, no hook/MCP/agent translation, no
 profiles, no project scope, no tool-name rewriting, nothing executed from repositories).
