@@ -41,7 +41,7 @@
 
 | Name | Kind | Responsibility (purpose) | Collaborators | Satisfies |
 | :--- | :--- | :--- | :--- | :--- |
-| `NameVo` | VO | A valid skill name (1–64, `[a-z0-9]` + single `-`, no edge hyphen); built by `NewNameVo`, which returns `ErrInvalidName` | — | US-03 invalid name; US-04 rename |
+| `NameVo` | VO | A valid skill name (1–64, `[a-z0-9]` and `-`, no edge hyphen); built by `NewNameVo`, which returns `ErrInvalidName` | — | US-03 invalid name; US-04 rename |
 | `DocumentDomain` | Domain | Parsed `SKILL.md` (YAML frontmatter as `yaml.Node` + body). `Name()`, `Description()`, `HasStatedName()`, `WithName(NameVo)` (preserves every other key and order), `MentionedForeignTools()`, `Bytes()` | `gopkg.in/yaml.v3` | US-03 all |
 | `FolderDomain` | Domain | A skill folder on disk: `Document()`, `ContentHash()` (sha256 of sorted relative paths + bytes, ignoring `.git`), `InsideVersionControl()` (walks up for `.git`) | `DocumentDomain` | US-01 project; US-09 edited detection |
 | `SourceTreeDomain` | Domain | Inspects any directory (local folder or cloned repo): `Inspect() (SourceInspectionVo, error)` → kind (single skill / collection / bundle / marketplace / none), skills found (≤3 deep, skipping `.git`, `node_modules`, `vendor`), bundle name, slash commands, excluded bundle parts | `FolderDomain`, `CommandDomain` | US-01 folder; US-05 all detection; US-06 all |

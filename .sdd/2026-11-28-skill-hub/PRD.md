@@ -35,7 +35,7 @@
 
 Business rules that apply to every story:
 
-- **Name rule:** a skill name is 1–64 characters of lowercase letters, digits and single hyphens, does not start or end with a hyphen, and equals the skill's folder name.
+- **Name rule:** a skill name is 1–64 characters of lowercase letters, digits and hyphens, does not start or end with a hyphen, and equals the skill's folder name. (A double hyphen is allowed so that skills made from slash commands can be named `<bundle>--<command>`.)
 - **Readable everywhere:** a library skill states its name and its description, because Codex requires the name and all three assistants require the description.
 - **Ownership:** the tool only removes or replaces connections it created itself. Anything else at a place it wants to use is left alone and reported.
 - **Untouchable places:** files inside a project under version control or inside an assistant bundle are never moved or changed.
