@@ -1,0 +1,111 @@
+package provider
+
+import (
+	"path/filepath"
+	"strings"
+)
+
+const (
+	skillDocument       = "SKILL.md"
+	maximumBundleDepth  = 8
+	bundleSkillsSegment = "skills"
+)
+
+// CatalogDomain knows the three assistants' skill places under one home directory.
+type CatalogDomain struct {
+	profiles []AssistantProfileVo
+}
+
+// NewCatalogDomain builds the catalog for home, replacing an assistant's write directory where overrides say so.
+func NewCatalogDomain(home string, writeDirectoryOverrides map[Assistant]string) CatalogDomain {
+	profiles := []AssistantProfileVo{
+		{
+			Assistant:      Claude,
+			WriteDirectory: filepath.Join(home, ".claude", "skills"),
+			BundleRoots:    []string{filepath.Join(home, ".claude", "plugins", "cache")},
+		},
+		{
+			Assistant:       Codex,
+			WriteDirectory:  filepath.Join(home, ".agents", "skills"),
+			ReadDirectories: []string{filepath.Join(home, ".codex", "skills")},
+			BundleRoots:     []string{filepath.Join(home, ".codex", "plugins", "cache")},
+		},
+		{
+			Assistant:      Antigravity,
+			WriteDirectory: filepath.Join(home, ".gemini", "config", "skills"),
+			ReadDirectories: []string{
+				filepath.Join(home, ".gemini", "antigravity-cli", "skills"),
+				filepath.Join(home, ".gemini", "skills"),
+			},
+			BundleRoots: []string{filepath.Join(home, ".gemini", "config", "plugins")},
+		},
+	}
+	for index, profile := range profiles {
+		if override, found := writeDirectoryOverrides[profile.Assistant]; found && override != "" {
+			profiles[index].WriteDirectory = override
+		}
+	}
+	return CatalogDomain{profiles: profiles}
+}
+
+// Profiles returns every assistant's profile in display order.
+func (catalog CatalogDomain) Profiles() []AssistantProfileVo {
+	return catalog.profiles
+}
+
+// Assistants returns every supported assistant in display order.
+func (catalog CatalogDomain) Assistants() []Assistant {
+	assistants := make([]Assistant, 0, len(catalog.profiles))
+	for _, profile := range catalog.profiles {
+		assistants = append(assistants, profile.Assistant)
+	}
+	return assistants
+}
+
+// ConnectionPath is where a connection for skill name is placed for assistant.
+func (catalog CatalogDomain) ConnectionPath(assistant Assistant, name string) string {
+	return filepath.Join(catalog.profile(assistant).WriteDirectory, name)
+}
+
+// IsBundleInstalled reports whether path lies inside any assistant's bundle installation.
+func (catalog CatalogDomain) IsBundleInstalled(path string) bool {
+	for _, profile := range catalog.profiles {
+		for _, root := range profile.BundleRoots {
+			if strings.HasPrefix(filepath.Clean(path), filepath.Clean(root)+string(filepath.Separator)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Scan lists every skill each assistant can currently see, from its skill directories and its installed bundles.
+func (catalog CatalogDomain) Scan() ([]PresenceVo, error) {
+	presences := []PresenceVo{}
+	for _, profile := range catalog.profiles {
+		for _, directory := range profile.SkillDirectories() {
+			found, err := (skillDirectoryDomain{assistant: profile.Assistant, path: directory}).Presences()
+			if err != nil {
+				return nil, err
+			}
+			presences = append(presences, found...)
+		}
+		for _, root := range profile.BundleRoots {
+			found, err := (bundleRootDomain{assistant: profile.Assistant, path: root}).Presences()
+			if err != nil {
+				return nil, err
+			}
+			presences = append(presences, found...)
+		}
+	}
+	return presences, nil
+}
+
+func (catalog CatalogDomain) profile(assistant Assistant) AssistantProfileVo {
+	for _, profile := range catalog.profiles {
+		if profile.Assistant == assistant {
+			return profile
+		}
+	}
+	return AssistantProfileVo{Assistant: assistant}
+}
