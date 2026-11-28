@@ -41,6 +41,7 @@ type Model struct {
 	filter       string
 	input        string
 	status       string
+	loaded       bool
 }
 
 // NewModel builds the screen.
@@ -62,9 +63,10 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return model, nil
 		}
 		model.overview = message.overview
-		if model.status == "Loading…" {
+		if !model.loaded {
 			model.status = ""
 		}
+		model.loaded = true
 		model.cursor = min(model.cursor, max(len(model.rows())-1, 0))
 		return model, nil
 	case actionMsg:
@@ -94,7 +96,7 @@ func (model Model) View() string {
 	}
 	view.WriteString(headerStyle.Render(header) + "\n")
 	rows := model.rows()
-	if len(model.overview.Library)+len(model.overview.Unmanaged) == 0 {
+	if model.loaded && len(model.overview.Library)+len(model.overview.Unmanaged) == 0 {
 		view.WriteString(" " + inventory.EmptyLibraryMessage + "\n")
 	}
 	shownSection := false

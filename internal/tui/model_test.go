@@ -116,6 +116,13 @@ func skillFile(name string) string {
 	return "---\nname: " + name + "\ndescription: A skill\n---\nBody\n"
 }
 
+func TestScreen_LoadingIsNotShownAsEmpty(t *testing.T) {
+	model := NewModel(context.Background(), Dependencies{})
+
+	assert.Contains(t, model.View(), "Loading…")
+	assert.NotContains(t, model.View(), inventory.EmptyLibraryMessage)
+}
+
 func TestScreen_EmptyLibrary(t *testing.T) {
 	s := newScreen(t, nil)
 
