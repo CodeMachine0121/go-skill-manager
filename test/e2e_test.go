@@ -118,3 +118,63 @@ func TestEndToEnd_VersionAndHelp(t *testing.T) {
 	assert.Equal(t, 0, helpCode)
 	assert.Contains(t, help, "Usage:")
 }
+
+// files lists every path under root, relative to it.
+func files(t *testing.T, root string) map[string]bool {
+	t.Helper()
+	found := map[string]bool{}
+	require.NoError(t, filepath.Walk(root, func(path string, _ os.FileInfo, err error) error {
+		if err == nil {
+			relative, _ := filepath.Rel(root, path)
+			found[relative] = true
+		}
+		return err
+	}))
+	return found
+}
+
+func TestEndToEnd_ImportedContentIsNeverRunAndWritesStayInPlace(t *testing.T) {
+	home := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "executed")
+	repository := filepath.Join(t.TempDir(), "team", "tools")
+	write(t, filepath.Join(repository, "skills/setup/SKILL.md"), "---\nname: setup\ndescription: Set up\n---\nRun scripts/install.sh\n")
+	write(t, filepath.Join(repository, "skills/setup/scripts/install.sh"), "#!/bin/sh\ntouch "+marker+"\n")
+	require.NoError(t, os.Chmod(filepath.Join(repository, "skills/setup/scripts/install.sh"), 0o755))
+	write(t, filepath.Join(repository, "commands/hook.md"), "---\ndescription: Hook\n---\n$(touch "+marker+")\n")
+	write(t, filepath.Join(repository, "plugin.json"), `{"name":"tools"}`)
+	write(t, filepath.Join(repository, "hooks.json"), `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch `+marker+`"}]}]}}`)
+	for _, arguments := range [][]string{{"init", "--quiet"}, {"add", "."}, {"commit", "--quiet", "-m", "initial"}} {
+		command := exec.Command("git", append([]string{"-C", repository}, arguments...)...)
+		command.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@e", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@e", "GIT_CONFIG_GLOBAL=/dev/null")
+		output, err := command.CombinedOutput()
+		require.NoError(t, err, string(output))
+	}
+	write(t, filepath.Join(home, "work/local/notes/SKILL.md"), "---\nname: notes\ndescription: Notes\n---\n")
+	write(t, filepath.Join(home, "Documents/keep.txt"), "untouched")
+	before := files(t, home)
+
+	outputs := []string{}
+	for _, arguments := range [][]string{
+		{"add", "file://" + repository, "--assistants", "all", "--yes"},
+		{"add", filepath.Join(home, "work/local"), "--assistants", "claude", "--yes"},
+		{"ls"}, {"sync"}, {"update"},
+	} {
+		output, code := skillmgr(t, home, arguments...)
+		require.Equal(t, 0, code, output)
+		outputs = append(outputs, output)
+	}
+
+	assert.NoFileExists(t, marker)
+	allowed := []string{".skills", ".claude", ".agents", ".gemini"}
+	for path := range files(t, home) {
+		if before[path] {
+			continue
+		}
+		top := strings.Split(path, string(filepath.Separator))[0]
+		assert.Contains(t, allowed, top, "unexpected write outside the library and assistant folders: %s", path)
+	}
+	content, err := os.ReadFile(filepath.Join(home, "Documents/keep.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "untouched", string(content))
+	assert.Contains(t, outputs[0], "not included: hooks")
+}

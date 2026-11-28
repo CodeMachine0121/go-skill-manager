@@ -2,9 +2,11 @@ package inventory
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -147,4 +149,39 @@ func names(rows []RowDto) []string {
 		found = append(found, row.Name)
 	}
 	return found
+}
+
+func TestInventoryUseCase_OnlyWhatCodexIsMissing(t *testing.T) {
+	env := newEnvironment(t)
+	env.admit(t, "clarify", skillFile("clarify"), false, provider.Codex)
+	env.admit(t, "commit", skillFile("commit"), false)
+	env.admit(t, "my-notes", skillFile("my-notes"), false, provider.Claude)
+
+	overview, err := env.useCase.Overview(context.Background(), OverviewRequest{Missing: provider.Codex})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"commit", "my-notes"}, names(overview.Library))
+	assert.Empty(t, overview.Unmanaged)
+}
+
+func TestInventoryUseCase_OverviewOfTwoHundredSkillsIsFast(t *testing.T) {
+	env := newEnvironment(t)
+	admissions := []hub.AdmissionVo{}
+	for index := 0; index < 200; index++ {
+		name := fmt.Sprintf("skill-%03d", index)
+		source := env.path("sources", name)
+		writeTree(t, source, map[string]string{"SKILL.md": skillFile(name)})
+		admissions = append(admissions, hub.AdmissionVo{Name: name, Source: source, Placement: hub.PlacementCopy,
+			Assistants: []provider.Assistant{provider.Claude, provider.Codex, provider.Antigravity}})
+	}
+	_, err := env.hub.Admit(context.Background(), hub.AdmitRequest{Skills: admissions})
+	require.NoError(t, err)
+
+	started := time.Now()
+	overview, err := env.useCase.Overview(context.Background(), OverviewRequest{})
+	elapsed := time.Since(started)
+
+	require.NoError(t, err)
+	assert.Len(t, overview.Library, 200)
+	assert.Less(t, elapsed, time.Second)
 }

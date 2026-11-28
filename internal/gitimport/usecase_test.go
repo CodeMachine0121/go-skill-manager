@@ -181,6 +181,10 @@ func TestGitImportUseCase_FetchFailures(t *testing.T) {
 			_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: testCase.reference})
 
 			assert.ErrorIs(t, err, testCase.expectedError)
+			if errors.Is(testCase.expectedError, ErrNoSkillsFound) {
+				assert.ErrorContains(t, err, "looked for: SKILL.md at the top level")
+				assert.ErrorContains(t, err, "assistant bundle manifests")
+			}
 			assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills")))
 			assert.False(t, exists(filepath.Join(env.library, "react-best-practices")))
 		})

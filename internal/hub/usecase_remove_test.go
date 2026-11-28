@@ -177,3 +177,21 @@ func TestLibraryUseCase_RemovePreviewAndMissingFolder(t *testing.T) {
 	assert.True(t, exists(filepath.Join(env.library, "kept")))
 	assert.NotContains(t, env.saved.Skills, "gone")
 }
+
+func TestLibraryUseCase_RemoveLeavesItemsItDidNotCreate(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	hubPath := filepath.Join(env.library, "clarify")
+	antigravityPath := env.path(".gemini/config/skills/clarify")
+	writeTree(t, hubPath, map[string]string{"SKILL.md": clarifySkill})
+	writeTree(t, antigravityPath, map[string]string{"SKILL.md": "Antigravity's own"})
+	useRecord(env, RegistryRecord{
+		Skills:      map[string]SkillRecord{"clarify": {Kind: "owned"}},
+		Connections: []ConnectionRecord{{Skill: "clarify", Assistant: "antigravity", Path: antigravityPath}},
+	})
+
+	_, err := env.useCase.Remove(context.Background(), RemovalRequest{Skill: "clarify", Confirmed: true})
+
+	require.NoError(t, err)
+	assert.Equal(t, "Antigravity's own", readFile(t, filepath.Join(antigravityPath, "SKILL.md")))
+	assert.False(t, exists(hubPath))
+}
