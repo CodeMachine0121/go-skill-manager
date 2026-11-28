@@ -95,11 +95,7 @@ func (useCase *AdoptionUseCase) resolveFolder(path string) (ResolutionDto, error
 	resolution := ResolutionDto{Kind: inspection.Kind, Excluded: inspection.Excluded}
 	for _, found := range inspection.Skills {
 		source, _ := filepath.EvalSymlinks(found.Path)
-		name := found.Name
-		if document, err := skill.NewFolderDomain(source).Document(); err == nil && document.HasStatedName() {
-			name = document.Name()
-		}
-		resolution.Candidates = append(resolution.Candidates, CandidateDto{Name: name, Form: FormFolder, Path: source})
+		resolution.Candidates = append(resolution.Candidates, CandidateDto{Name: skill.NewFolderDomain(source).Name(), Form: FormFolder, Path: source})
 	}
 	for _, command := range inspection.Commands {
 		resolution.Candidates = append(resolution.Candidates, CandidateDto{

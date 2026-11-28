@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -41,6 +43,15 @@ func NewCommandDomain(name string, content []byte) (CommandDomain, error) {
 func (command CommandDomain) Fingerprint() string {
 	sum := sha256.Sum256(command.content)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// NewCommandFileDomain reads the slash-command file at path; the command is named after the file.
+func NewCommandFileDomain(path string) (CommandDomain, error) {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return CommandDomain{}, fmt.Errorf("read slash command %s: %w", path, err)
+	}
+	return NewCommandDomain(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), content)
 }
 
 // Description returns the command's stated description, or its first line of text.

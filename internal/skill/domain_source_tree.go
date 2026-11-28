@@ -219,16 +219,11 @@ func (tree SourceTreeDomain) discoverCommands(bundle string) ([]DiscoveredComman
 			continue
 		}
 		path := filepath.Join(tree.root, "commands", entry.Name())
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("read command %s: %w", path, err)
-		}
-		name := strings.TrimSuffix(entry.Name(), ".md")
-		command, err := NewCommandDomain(name, content)
+		command, err := NewCommandFileDomain(path)
 		if err != nil {
 			return nil, err
 		}
-		commands = append(commands, DiscoveredCommandVo{Bundle: bundle, Name: name, Path: path, Command: command})
+		commands = append(commands, DiscoveredCommandVo{Bundle: bundle, Name: strings.TrimSuffix(entry.Name(), ".md"), Path: path, Command: command})
 	}
 	return commands, nil
 }

@@ -115,3 +115,23 @@ func TestFolderDomain_InsideVersionControl(t *testing.T) {
 		})
 	}
 }
+
+func TestFolderDomain_Name(t *testing.T) {
+	tests := []struct {
+		name     string
+		files    map[string]string
+		expected string
+	}{
+		{name: "the stated name wins", files: map[string]string{"gamma-folder/SKILL.md": "---\nname: gamma\ndescription: d\n---\n"}, expected: "gamma"},
+		{name: "the folder name without a stated name", files: map[string]string{"gamma-folder/SKILL.md": "---\ndescription: d\n---\n"}, expected: "gamma-folder"},
+		{name: "the folder name when SKILL.md is missing", files: map[string]string{"gamma-folder/README.md": "x"}, expected: "gamma-folder"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTree(t, root, testCase.files)
+
+			assert.Equal(t, testCase.expected, NewFolderDomain(filepath.Join(root, "gamma-folder")).Name())
+		})
+	}
+}

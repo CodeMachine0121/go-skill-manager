@@ -39,6 +39,14 @@ func (folder FolderDomain) Document() (DocumentDomain, error) {
 	return NewDocumentDomain(content)
 }
 
+// Name is the name the folder's SKILL.md states, or the folder's own name when it states none or cannot be read.
+func (folder FolderDomain) Name() string {
+	if document, err := folder.Document(); err == nil && document.HasStatedName() {
+		return document.Name()
+	}
+	return filepath.Base(folder.path)
+}
+
 // ContentHash fingerprints every file in the folder (paths and bytes), ignoring version-control data.
 func (folder FolderDomain) ContentHash() (string, error) {
 	files, err := folder.fileDigests()

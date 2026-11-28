@@ -62,12 +62,8 @@ func (useCase *GitImportUseCase) Fetch(ctx context.Context, request FetchRequest
 		Kind: inspection.Kind, Excluded: inspection.Excluded,
 	}
 	for _, found := range inspection.Skills {
-		name := found.Name
-		if document, err := skill.NewFolderDomain(found.Path).Document(); err == nil && document.HasStatedName() {
-			name = document.Name()
-		}
 		relative, _ := filepath.Rel(directory, found.Path)
-		preview.Skills = append(preview.Skills, ImportableDto{Name: name, Path: found.Path, RelativePath: filepath.ToSlash(relative)})
+		preview.Skills = append(preview.Skills, ImportableDto{Name: skill.NewFolderDomain(found.Path).Name(), Path: found.Path, RelativePath: filepath.ToSlash(relative)})
 	}
 	for _, command := range inspection.Commands {
 		preview.Commands = append(preview.Commands, ImportableDto{

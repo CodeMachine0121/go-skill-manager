@@ -1,6 +1,8 @@
 package skill
 
 import (
+	"io/fs"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -92,4 +94,17 @@ func TestCommandDomain_Fingerprint(t *testing.T) {
 
 	assert.Equal(t, original.Fingerprint(), same.Fingerprint())
 	assert.NotEqual(t, original.Fingerprint(), edited.Fingerprint())
+}
+
+func TestNewCommandFileDomain(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"commands/review.md": "---\ndescription: Review\n---\nLook.\n"})
+
+	command, err := NewCommandFileDomain(filepath.Join(root, "commands/review.md"))
+	_, missingErr := NewCommandFileDomain(filepath.Join(root, "commands/missing.md"))
+
+	require.NoError(t, err)
+	assert.Equal(t, "bundle--review", command.GeneratedName("bundle"))
+	assert.Equal(t, "Review", command.Description())
+	assert.ErrorIs(t, missingErr, fs.ErrNotExist)
 }

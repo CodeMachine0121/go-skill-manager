@@ -1,10 +1,7 @@
 package adoption
 
 import (
-	"fmt"
-	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/CodeMachine0121/skill-manager/internal/hub"
 	"github.com/CodeMachine0121/skill-manager/internal/provider"
@@ -70,11 +67,7 @@ func (domain CandidateDomain) placed(assistants []provider.Assistant, as string)
 		admission.Placement = hub.PlacementLink
 		admission.Origin = hub.OriginVo{Type: hub.OriginFolder, Path: candidate.Path}
 	case FormCommand:
-		content, err := os.ReadFile(candidate.Path)
-		if err != nil {
-			return hub.AdmissionVo{}, fmt.Errorf("read slash command %s: %w", candidate.Path, err)
-		}
-		command, err := skill.NewCommandDomain(strings.TrimSuffix(filepath.Base(candidate.Path), ".md"), content)
+		command, err := skill.NewCommandFileDomain(candidate.Path)
 		if err != nil {
 			return hub.AdmissionVo{}, err
 		}

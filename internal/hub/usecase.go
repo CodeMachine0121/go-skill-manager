@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -360,12 +361,11 @@ func (useCase *LibraryUseCase) planConnection(library *LibraryDomain, plan *Chan
 }
 
 func (useCase *LibraryUseCase) planRebuild(library *LibraryDomain, plan *ChangePlanDomain, report *ChangeReportDto, name string, record SkillRecord) bool {
-	content, err := os.ReadFile(record.Origin.Path)
-	if err != nil {
+	command, err := skill.NewCommandFileDomain(record.Origin.Path)
+	if errors.Is(err, fs.ErrNotExist) {
 		report.Notes = append(report.Notes, fmt.Sprintf("%s: its slash command %s can no longer be read", name, record.Origin.Path))
 		return false
 	}
-	command, err := skill.NewCommandDomain(commandName(record.Origin.Path), content)
 	if err != nil {
 		report.Notes = append(report.Notes, fmt.Sprintf("%s: %v", name, err))
 		return false
@@ -426,9 +426,4 @@ func (useCase *LibraryUseCase) run(ctx context.Context, plan *ChangePlanDomain, 
 func pointsTo(path, target string) bool {
 	linkTarget, err := os.Readlink(path)
 	return err == nil && linkTarget == target
-}
-
-func commandName(path string) string {
-	base := filepath.Base(path)
-	return base[:len(base)-len(filepath.Ext(base))]
 }
