@@ -138,8 +138,11 @@ func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalReques
 	}
 	skillPath := library.SkillPath(request.Skill)
 	origin := record.Origin
-	resolvedOrigin, _ := filepath.EvalSymlinks(origin.Path)
-	linkedInPlace := Kind(record.Kind) == KindLinked && origin.Path != "" && resolvedOrigin == record.Target
+	linkedInPlace := false
+	if info, err := os.Lstat(origin.Path); err == nil && info.IsDir() && Kind(record.Kind) == KindLinked {
+		resolvedOrigin, _ := filepath.EvalSymlinks(origin.Path)
+		linkedInPlace = resolvedOrigin == record.Target
+	}
 	if request.Restore {
 		if origin.Type != string(OriginAssistant) || origin.Path == "" {
 			return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNothingToRestore)

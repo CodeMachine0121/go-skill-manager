@@ -44,10 +44,11 @@ func TestLibraryUseCase_RemoveReturnsAMovedSkill(t *testing.T) {
 
 func TestLibraryUseCase_RemoveReturnsALinkedReference(t *testing.T) {
 	env := newEnvironment(t, RegistryRecord{})
-	project := env.path("work/notes")
+	writeTree(t, env.path("work/notes"), map[string]string{"SKILL.md": completeSkill})
+	project, err := filepath.EvalSymlinks(env.path("work/notes"))
+	require.NoError(t, err)
 	hubPath := filepath.Join(env.library, "my-notes")
 	origin := env.path(".claude/skills/my-notes")
-	writeTree(t, project, map[string]string{"SKILL.md": completeSkill})
 	link(t, project, hubPath)
 	link(t, hubPath, origin)
 	useRecord(env, RegistryRecord{
@@ -55,7 +56,7 @@ func TestLibraryUseCase_RemoveReturnsALinkedReference(t *testing.T) {
 		Connections: []ConnectionRecord{{Skill: "my-notes", Assistant: "claude", Path: origin}},
 	})
 
-	_, err := env.useCase.Remove(context.Background(), RemovalRequest{Skill: "my-notes", Restore: true})
+	_, err = env.useCase.Remove(context.Background(), RemovalRequest{Skill: "my-notes", Restore: true})
 
 	require.NoError(t, err)
 	assert.Equal(t, project, linkTarget(t, origin))
