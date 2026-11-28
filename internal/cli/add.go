@@ -1,0 +1,277 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/CodeMachine0121/skill-manager/internal/adoption"
+	"github.com/CodeMachine0121/skill-manager/internal/gitimport"
+	"github.com/CodeMachine0121/skill-manager/internal/hub"
+	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/skill-manager/internal/terminal"
+)
+
+const shortCommitLength = 7
+
+// AddDependencies is what `skillmgr add` needs.
+type AddDependencies struct {
+	Adoption      *adoption.AdoptionUseCase
+	GitImport     *gitimport.GitImportUseCase
+	Catalog       provider.CatalogDomain
+	Prompter      *terminal.Prompter
+	HomeDirectory string
+}
+
+type addOptions struct {
+	assistants []string
+	skills     []string
+	as         string
+	from       string
+	ref        string
+	dryRun     bool
+	yes        bool
+}
+
+// NewAddCommand builds `skillmgr add [name | path | owner/repo | url]`.
+func NewAddCommand(dependencies AddDependencies) *cobra.Command {
+	options := addOptions{}
+	command := &cobra.Command{
+		Use:   "add [name | path | owner/repo | url]",
+		Short: "Take in a skill an assistant already has, a local folder, or skills from a repository",
+		Long: "With a skill name, take in the skill an assistant already has.\n" +
+			"With a folder, take in the skills and slash commands it holds (they stay where they are).\n" +
+			"With owner/repo or a repository address, download it and import the skills you choose.\n" +
+			"With nothing, pick from the skills assistants have that the library does not hold yet.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(command *cobra.Command, arguments []string) error {
+			input := ""
+			if len(arguments) == 1 {
+				input = arguments[0]
+			}
+			flow := addFlow{dependencies: dependencies, options: options, out: command.OutOrStdout()}
+			return flow.run(command.Context(), input)
+		},
+	}
+	flags := command.Flags()
+	flags.StringSliceVar(&options.assistants, "assistants", nil, "assistants to give the skills to: claude, codex, antigravity or all")
+	flags.StringSliceVar(&options.skills, "skills", nil, "names of the skills to take in from a folder or repository")
+	flags.StringVar(&options.as, "as", "", "take the skill in under a different name")
+	flags.StringVar(&options.from, "from", "", "when several assistants have the named skill, take it from this one")
+	flags.StringVar(&options.ref, "ref", "", "branch or tag of the repository")
+	flags.BoolVar(&options.dryRun, "dry-run", false, "show what would change without changing anything")
+	flags.BoolVarP(&options.yes, "yes", "y", false, "do not ask for confirmation")
+	return command
+}
+
+type addFlow struct {
+	dependencies AddDependencies
+	options      addOptions
+	out          io.Writer
+}
+
+func (flow addFlow) run(ctx context.Context, input string) error {
+	switch {
+	case input == "":
+		return flow.addExisting(ctx, adoption.ResolveRequest{})
+	case flow.isPath(input):
+		return flow.addExisting(ctx, adoption.ResolveRequest{Path: flow.absolute(input)})
+	case strings.ContainsAny(input, "/:@"):
+		return flow.addFromRepository(ctx, input)
+	default:
+		from := provider.Assistant("")
+		if flow.options.from != "" {
+			parsed, err := provider.NewAssistant(flow.options.from)
+			if err != nil {
+				return err
+			}
+			from = parsed
+		}
+		return flow.addExisting(ctx, adoption.ResolveRequest{Name: input, From: from})
+	}
+}
+
+func (flow addFlow) addExisting(ctx context.Context, request adoption.ResolveRequest) error {
+	resolution, err := flow.dependencies.Adoption.Resolve(ctx, request)
+	if err != nil {
+		return err
+	}
+	candidates, err := flow.chooseCandidates(request, resolution.Candidates)
+	if err != nil || len(candidates) == 0 {
+		if err == nil {
+			fmt.Fprintln(flow.out, "Nothing selected.")
+		}
+		return err
+	}
+	flow.reportExcluded(resolution.Excluded)
+	origins := []provider.Assistant{}
+	for _, candidate := range candidates {
+		if candidate.Assistant != "" {
+			origins = append(origins, candidate.Assistant)
+		}
+	}
+	assistants, err := flow.chooseAssistants(origins)
+	if err != nil {
+		return err
+	}
+	return flow.apply(func(dryRun bool) (hub.ChangeReportDto, error) {
+		return flow.dependencies.Adoption.Adopt(ctx, adoption.AdoptionRequest{Candidates: candidates, Assistants: assistants, As: flow.options.as, DryRun: dryRun})
+	})
+}
+
+func (flow addFlow) addFromRepository(ctx context.Context, reference string) error {
+	preview, err := flow.dependencies.GitImport.Fetch(ctx, gitimport.FetchRequest{Reference: reference, Ref: flow.options.ref})
+	if err != nil {
+		return err
+	}
+	commit := preview.Commit
+	if len(commit) > shortCommitLength {
+		commit = commit[:shortCommitLength]
+	}
+	fmt.Fprintf(flow.out, "Downloaded %s @ %s: %s · %d skills · %d slash commands\n",
+		preview.Repository, commit, preview.Kind, len(preview.Skills), len(preview.Commands))
+	names := []string{}
+	for _, importable := range append(append([]gitimport.ImportableDto{}, preview.Skills...), preview.Commands...) {
+		names = append(names, importable.Name)
+	}
+	chosen, err := flow.chooseNames("Skills to import:", names)
+	if err != nil || len(chosen) == 0 {
+		if err == nil {
+			fmt.Fprintln(flow.out, "Nothing selected.")
+		}
+		return err
+	}
+	flow.reportExcluded(preview.Excluded)
+	assistants, err := flow.chooseAssistants(nil)
+	if err != nil {
+		return err
+	}
+	return flow.apply(func(dryRun bool) (hub.ChangeReportDto, error) {
+		return flow.dependencies.GitImport.Import(ctx, gitimport.ImportRequest{
+			Preview: preview, Names: chosen, Assistants: assistants, As: flow.options.as, DryRun: dryRun,
+		})
+	})
+}
+
+// chooseCandidates narrows what a search found: by --skills, by asking, or — for a name several assistants
+// share — by asking which one.
+func (flow addFlow) chooseCandidates(request adoption.ResolveRequest, candidates []adoption.CandidateDto) ([]adoption.CandidateDto, error) {
+	if request.Name != "" {
+		if len(candidates) == 1 {
+			return candidates, nil
+		}
+		options := []string{}
+		for _, candidate := range candidates {
+			options = append(options, fmt.Sprintf("%s from %s (%s)", candidate.Name, candidate.Assistant.DisplayName(), candidate.Path))
+		}
+		choice, err := flow.dependencies.Prompter.Select(fmt.Sprintf("Several assistants have %s. Which one?", request.Name), options)
+		if err != nil {
+			return nil, fmt.Errorf("several assistants have %s; choose one with --from: %w", request.Name, err)
+		}
+		return candidates[choice : choice+1], nil
+	}
+	names := []string{}
+	for _, candidate := range candidates {
+		label := candidate.Name
+		if candidate.Assistant != "" {
+			label += " (" + candidate.Assistant.DisplayName() + ")"
+		}
+		names = append(names, label)
+	}
+	if request.Path == "" && len(flow.options.skills) == 0 && !flow.dependencies.Prompter.Interactive() {
+		return nil, fmt.Errorf("name the skill to take in, or pass --skills: %w", terminal.ErrChoiceRequired)
+	}
+	chosen, err := flow.chooseNames("Skills to take in:", names)
+	if err != nil {
+		return nil, err
+	}
+	picked := []adoption.CandidateDto{}
+	for index, candidate := range candidates {
+		for _, name := range chosen {
+			if name == names[index] || name == candidate.Name {
+				picked = append(picked, candidate)
+				break
+			}
+		}
+	}
+	return picked, nil
+}
+
+// chooseNames picks from options: exactly --skills when given, otherwise by asking with everything ticked.
+func (flow addFlow) chooseNames(question string, options []string) ([]string, error) {
+	if len(flow.options.skills) > 0 {
+		return flow.options.skills, nil
+	}
+	ticked := make([]bool, len(options))
+	for index := range ticked {
+		ticked[index] = true
+	}
+	answer, err := flow.dependencies.Prompter.MultiSelect(question, options, ticked)
+	if err != nil {
+		return nil, err
+	}
+	chosen := []string{}
+	for index, option := range options {
+		if answer[index] {
+			chosen = append(chosen, option)
+		}
+	}
+	return chosen, nil
+}
+
+func (flow addFlow) chooseAssistants(preselected []provider.Assistant) ([]provider.Assistant, error) {
+	if len(flow.options.assistants) > 0 {
+		return provider.NewAssistants(flow.options.assistants)
+	}
+	return flow.dependencies.Prompter.ChooseAssistants("Give the skills to:", flow.dependencies.Catalog.Assistants(), preselected)
+}
+
+// apply previews the change, asks for confirmation when someone can answer, then makes it.
+func (flow addFlow) apply(change func(dryRun bool) (hub.ChangeReportDto, error)) error {
+	presenter := hub.NewReportPresenter(flow.out)
+	if flow.options.dryRun || (!flow.options.yes && flow.dependencies.Prompter.Interactive()) {
+		report, err := change(true)
+		presenter.Present(report)
+		if err != nil || flow.options.dryRun {
+			return err
+		}
+		proceed, err := flow.dependencies.Prompter.Confirm("Apply?", true)
+		if err != nil {
+			return err
+		}
+		if !proceed {
+			fmt.Fprintln(flow.out, "Nothing changed.")
+			return nil
+		}
+	}
+	report, err := change(false)
+	presenter.Present(report)
+	return err
+}
+
+func (flow addFlow) reportExcluded(excluded []string) {
+	if len(excluded) > 0 {
+		fmt.Fprintln(flow.out, "not included: "+strings.Join(excluded, ", "))
+	}
+}
+
+func (flow addFlow) isPath(input string) bool {
+	if input == "~" || strings.HasPrefix(input, "~/") || filepath.IsAbs(input) || strings.HasPrefix(input, ".") {
+		return true
+	}
+	_, err := os.Stat(input)
+	return err == nil
+}
+
+func (flow addFlow) absolute(input string) string {
+	if input == "~" || strings.HasPrefix(input, "~/") {
+		return filepath.Join(flow.dependencies.HomeDirectory, strings.TrimPrefix(input, "~"))
+	}
+	absolute, _ := filepath.Abs(input)
+	return absolute
+}

@@ -1,17 +1,27 @@
-// Package cli assembles the root cobra command and the flags shared by every
-// subcommand. Feature packages contribute their own subcommands.
+// Package cli assembles the root cobra command and the commands that span
+// several features. Feature packages contribute their own subcommands.
 package cli
 
 import "github.com/spf13/cobra"
 
-// NewRootCommand builds the top-level `skillmgr` command.
+// NewRootCommand builds the top-level `skillmgr` command. Started with no command, it opens the interactive
+// screen when a person is at the keyboard and prints help otherwise.
 func NewRootCommand(request RootRequest) *cobra.Command {
-	return &cobra.Command{
+	root := &cobra.Command{
 		Use:           "skillmgr",
 		Short:         "Share one set of AI-agent skills across Claude Code, Codex and Antigravity",
-		Long:          "skillmgr keeps every skill in ~/.skills and links it into each AI CLI's skill directory.",
+		Long:          "skillmgr keeps every skill once in ~/.skills and links it into each AI assistant's skill folder.",
 		Version:       request.Version,
 		SilenceUsage:  true,
 		SilenceErrors: false,
+		Args:          cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			if request.Interactive && request.OpenScreen != nil {
+				return request.OpenScreen(command.Context())
+			}
+			return command.Help()
+		},
 	}
+	root.AddCommand(request.Commands...)
+	return root
 }

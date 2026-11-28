@@ -30,6 +30,31 @@ func NewAssistant(value string) (Assistant, error) {
 	return assistant, nil
 }
 
+// NewAssistants parses a list such as ["claude", "codex"]; "all" stands for every assistant. Duplicates are dropped.
+func NewAssistants(values []string) ([]Assistant, error) {
+	assistants := []Assistant{}
+	seen := map[Assistant]bool{}
+	for _, value := range values {
+		parsed := []Assistant{}
+		if strings.EqualFold(strings.TrimSpace(value), "all") {
+			parsed = []Assistant{Claude, Codex, Antigravity}
+		} else {
+			assistant, err := NewAssistant(value)
+			if err != nil {
+				return nil, err
+			}
+			parsed = append(parsed, assistant)
+		}
+		for _, assistant := range parsed {
+			if !seen[assistant] {
+				seen[assistant] = true
+				assistants = append(assistants, assistant)
+			}
+		}
+	}
+	return assistants, nil
+}
+
 // DisplayName is the product name shown to people.
 func (assistant Assistant) DisplayName() string {
 	return displayNames[assistant]
