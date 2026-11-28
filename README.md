@@ -1,0 +1,139 @@
+# skillmgr
+
+Keep every AI-assistant skill **once**, in `~/.skills`, and share it with **Claude Code**, **Codex** and **Antigravity CLI** through symlinks. Edit a skill once; every assistant that uses it sees the change.
+
+```text
+                 ┌─────────────────────┐
+  Claude Code ──▶│                     │
+  Codex       ──▶│  ~/.skills/<name>/  │◀── skillmgr add <name | folder | repo>
+  Antigravity ──▶│                     │
+                 └─────────────────────┘
+   (symlinks)        one real copy
+```
+
+- **Take in skills you already have** from any assistant, a local folder, or a plugin you are developing.
+- **Import skills from GitHub** (or any git repository) and pick which assistants get them.
+- **See which assistant has what** in one table, or in an interactive screen.
+- **Safe by design**: every change can be previewed, a failed change is rolled back, and skillmgr only ever removes links it created itself.
+
+## Install
+
+Requires Go 1.27+ and `git`.
+
+```bash
+go install github.com/CodeMachine0121/skill-manager/cmd/skillmgr@latest
+```
+
+Or from a checkout:
+
+```bash
+make build   # produces bin/skillmgr
+```
+
+## Quick start
+
+```bash
+skillmgr ls                                   # what does each assistant have?
+skillmgr add my-notes --assistants codex,antigravity
+skillmgr ls
+```
+
+```text
+SKILL                 KIND       CLAUDE  CODEX  ANTIGRAVITY
+my-notes              owned      ✓       ✓      ✓
+prd                   linked     ✓       ✓      ·
+react-best-practices  owned      ✓       ·      ·
+
+Not in library (take one in with `skillmgr add <name>`):
+pdf    ·  ●  ·
+
+3 in library · 1 not in library   ✓ available  ● assistant's own  · absent  ⚠ unusable  ✗ broken
+```
+
+Run `skillmgr` with no arguments in a terminal to open the interactive screen.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `skillmgr` / `skillmgr tui` | Interactive overview. `space` gives/takes away a skill, `enter` takes one in, `/` filters, `g` imports a repository (with a preview), `q` quits. |
+| `skillmgr ls` | Skills × assistants table. `--missing codex`, `--assistant codex`, `--unmanaged`, `--json`. |
+| `skillmgr add <name>` | Take in a skill an assistant already has. `--from <assistant>` when several have that name. |
+| `skillmgr add ./folder` | Take in the skills and slash commands in a folder (written as `./dir`, `/path` or `~/path`). They stay where they are. |
+| `skillmgr add <owner/repo \| url>` | Download a repository and import the skills you choose. Accepts `owner/repo`, `https://github.com/o/r[/tree/<branch>/<folder>]`, `git@host:o/r.git` and `file://` URLs. `--ref` picks a branch or tag. |
+| `skillmgr add` | Pick from every assistant skill the library does not hold yet. |
+| `skillmgr link <skill> --to <assistants>` | Give a library skill to assistants (`claude`, `codex`, `antigravity` or `all`). |
+| `skillmgr unlink <skill> --from <assistants>` | Take it away; it stays in the library. |
+| `skillmgr remove <skill>` | Remove from the library and every assistant. `--restore` returns it to the assistant it came from instead of deleting it. |
+| `skillmgr update [skill]` | Refresh skills imported from repositories. Your own edits are kept unless you pass `--overwrite` (or answer "overwrite" when asked). |
+| `skillmgr sync` | Rebuild skills made from slash commands whose command changed, and repair connections. |
+
+Every command that changes something accepts `--dry-run`. `add` previews and asks before applying when you are at a terminal; `--yes` skips the question. In scripts (no terminal) skillmgr never waits for input: choices it cannot make safely fail with a message naming the flag to pass, and nothing is ever deleted without `--yes`.
+
+## How skills enter the library
+
+| Where the skill is | What skillmgr does | Kind |
+|---|---|---|
+| A real folder in an assistant's skill folder | Moves it into `~/.skills` and leaves a link behind, so that assistant keeps it | owned |
+| A link in an assistant's skill folder | Links the library to where it really lives; nothing is moved | linked |
+| Inside a version-controlled project (a plugin you are developing, dotfiles…) | Links to it; the project is never changed | linked |
+| Installed with an assistant's plugin | Copies it; the plugin is not touched | owned |
+| A git repository | Copies the chosen skills | owned |
+| A plugin's slash command (`commands/*.md`) | Generates a skill named `<plugin>--<command>` | generated |
+
+From a plugin, skillmgr takes **skills and slash commands only**. Hooks, MCP / tool-server settings and helper agents are reported as "not included".
+
+Every library skill states a `name` and a `description` so all three assistants can read it (Codex requires the name). skillmgr fills in a missing name for skills it owns; it never edits files of a linked skill and instead tells you which assistant cannot use it.
+
+## Where things live
+
+| Assistant | Folder skillmgr links into |
+|---|---|
+| Claude Code | `~/.claude/skills` |
+| Codex | `~/.agents/skills` (also reads `~/.codex/skills`) |
+| Antigravity CLI | `~/.gemini/config/skills` (also reads `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills`) |
+
+The library is `~/.skills`. skillmgr's own data — the registry of skills and the links it created, plus downloaded repositories — lives in `~/.skills/.skillmgr/`.
+
+To change where an assistant's links go, create `~/.skills/.skillmgr/config.json`:
+
+```json
+{
+  "skillDirectories": {
+    "codex": "~/.codex/skills"
+  }
+}
+```
+
+Folders must be absolute or start with `~/`.
+
+## Safety
+
+- skillmgr only removes or replaces links recorded as its own. Anything else at a place it wants to use is left alone and reported.
+- Files inside a version-controlled project or an installed plugin are never moved or edited.
+- Each change is planned as a list of reversible steps; if one fails, the completed ones are undone in reverse order.
+- Content from skills and repositories is only read, never executed.
+- Ctrl-C while skillmgr is asking a question cancels without changing anything.
+
+## Development
+
+```bash
+make check        # golangci-lint + go test -race ./...
+make cover        # unit and end-to-end coverage, merged
+make test-linux   # the suite on Linux, in Docker
+make demo         # a checked walk-through of a realistic session, in Docker
+```
+
+Never run skillmgr against your real home folder while developing:
+
+```bash
+HOME="$(mktemp -d)" go run ./cmd/skillmgr ls
+```
+
+Design and requirements: [`DESIGN.md`](DESIGN.md) and [`.sdd/`](.sdd/). Coding rules: [`CLAUDE.md`](CLAUDE.md) and [`.claude/rules/`](.claude/rules/).
+
+## Known limitations
+
+- Antigravity's handling of symlinked skill folders is not documented and has not been verified against a running Antigravity CLI. If Antigravity does not pick up linked skills, point it at the library through its `skills.json` manifest instead.
+- Only skills and slash commands are shared between assistants; hooks, MCP settings and helper agents are not translated.
+- Only personal (home-folder) skills are managed; per-project skill folders are not.
