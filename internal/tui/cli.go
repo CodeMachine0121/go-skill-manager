@@ -22,8 +22,9 @@ func Run(ctx context.Context, dependencies Dependencies, input io.Reader, output
 // ErrNoTerminal means the screen was asked for without a terminal to draw it on.
 var ErrNoTerminal = errors.New("the interactive screen needs a terminal; use skillmgr ls instead")
 
-// NewScreenCommand builds `skillmgr tui`; interactive reports whether a terminal is attached.
-func NewScreenCommand(dependencies Dependencies, interactive bool) *cobra.Command {
+// NewScreenCommand builds `skillmgr tui`; interactive reports whether a terminal is attached, and screen is the
+// terminal output the screen draws on (unaltered, because the layout uses fixed column widths).
+func NewScreenCommand(dependencies Dependencies, interactive bool, screen io.Writer) *cobra.Command {
 	return &cobra.Command{
 		Use:   "tui",
 		Short: "Open the interactive overview screen",
@@ -32,7 +33,7 @@ func NewScreenCommand(dependencies Dependencies, interactive bool) *cobra.Comman
 			if !interactive {
 				return ErrNoTerminal
 			}
-			return Run(command.Context(), dependencies, command.InOrStdin(), command.OutOrStdout())
+			return Run(command.Context(), dependencies, command.InOrStdin(), screen)
 		},
 	}
 }

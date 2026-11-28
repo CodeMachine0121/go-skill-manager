@@ -60,13 +60,15 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	adoptionUseCase := adoption.NewAdoptionUseCase(catalog, libraryUseCase)
 	gitImportUseCase := gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy(request.GitExecutable), libraryUseCase, filepath.Join(metadata, "cache"))
 	inventoryUseCase := inventory.NewInventoryUseCase(catalog, libraryUseCase)
-	prompter := terminal.NewPrompter(request.Context, request.Input, request.Output, request.Interactive)
+	output := terminal.NewHomeAbbreviatingWriter(request.Output, request.HomeDirectory)
+	prompter := terminal.NewPrompter(request.Context, request.Input, output, request.Interactive)
 	screen := tui.Dependencies{Inventory: inventoryUseCase, Library: libraryUseCase, Adoption: adoptionUseCase, GitImport: gitImportUseCase}
 
 	root := cli.NewRootCommand(cli.RootRequest{
 		Version:     request.Version,
 		Interactive: request.Interactive,
 		OpenScreen: func(ctx context.Context) error {
+			// The screen draws with fixed column widths, so it gets the unabbreviated output.
 			return tui.Run(ctx, screen, request.Input, request.Output)
 		},
 		Commands: []*cobra.Command{
@@ -79,12 +81,12 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 			hub.NewRemoveCommand(libraryUseCase, prompter),
 			hub.NewSyncCommand(libraryUseCase),
 			gitimport.NewUpdateCommand(gitImportUseCase, prompter),
-			tui.NewScreenCommand(screen, request.Interactive),
+			tui.NewScreenCommand(screen, request.Interactive, request.Output),
 		},
 	})
 	root.SetIn(request.Input)
-	root.SetOut(request.Output)
-	root.SetErr(request.Output)
+	root.SetOut(output)
+	root.SetErr(output)
 	return root, nil
 }
 

@@ -547,3 +547,15 @@ func TestApplication_ConfigurationExpandsHome(t *testing.T) {
 
 	assert.Equal(t, s.path(".skills/clarify"), s.linkTarget(".codex/skills/clarify"))
 }
+
+func TestApplication_PathsUnderHomeAreShownWithATilde(t *testing.T) {
+	s := newSession(t)
+	s.write(map[string]string{".claude/skills/my-notes/SKILL.md": skillFile("my-notes")})
+
+	output := s.mustRun("", "add", "my-notes", "--dry-run")
+	_, err := s.run("", "add", "missing", "--from", "codex")
+
+	assert.Contains(t, output, "move ~/.claude/skills/my-notes into the library as ~/.skills/my-notes")
+	assert.NotContains(t, output, s.home)
+	assert.ErrorContains(t, err, "no assistant has a skill named missing")
+}
