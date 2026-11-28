@@ -2,7 +2,7 @@ BINARY  := bin/skillmgr
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build test test-linux cover lint fmt tidy check clean
+.PHONY: build test test-linux demo cover lint fmt tidy check clean
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/skillmgr
@@ -14,6 +14,10 @@ test:
 test-linux:
 	docker run --rm --user 1000:1000 -e HOME=/tmp/home -e GOCACHE=/tmp/cache -e GOPATH=/tmp/go -e GOFLAGS=-buildvcs=false \
 		-v "$(CURDIR)":/src:ro -w /src golang:1.27 sh -c 'mkdir -p $$HOME && go test ./...'
+
+# Walks the binary through a realistic session against a fresh home folder in a throw-away container.
+demo:
+	docker run --rm --user 1000:1000 -v "$(CURDIR)":/src:ro golang:1.27 sh /src/scripts/demo.sh
 
 cover:
 	rm -rf .cover && mkdir -p .cover/binary

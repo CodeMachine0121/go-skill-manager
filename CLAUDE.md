@@ -45,6 +45,8 @@ make build    # go build -o bin/skillmgr ./cmd/skillmgr
 make test     # go test -race ./...
 make lint     # golangci-lint run
 make check    # lint + test; run before calling work done
+make demo     # run a realistic session in a throw-away Docker container
+make test-linux  # run the suite on Linux in Docker
 ```
 
 ```bash
