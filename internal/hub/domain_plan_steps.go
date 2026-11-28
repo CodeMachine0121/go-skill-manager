@@ -103,17 +103,20 @@ func (step copyTreeStep) describe() string {
 	return step.description
 }
 
-// writeFileStep writes a file, optionally creating the folder that holds it.
+// writeFileStep writes a file, optionally creating the folder that holds it. A file that is a link is replaced by
+// a regular file rather than written through, so the file it pointed to is never changed.
 type writeFileStep struct {
 	path            string
 	content         []byte
 	createDirectory string
 	description     string
 	previous        *[]byte
+	previousLink    *string
 }
 
 func newWriteFileStep(path string, content []byte, createDirectory, description string) writeFileStep {
-	return writeFileStep{path: path, content: content, createDirectory: createDirectory, description: description, previous: new([]byte)}
+	return writeFileStep{path: path, content: content, createDirectory: createDirectory, description: description,
+		previous: new([]byte), previousLink: new(string)}
 }
 
 func (step writeFileStep) apply() error {
@@ -123,6 +126,12 @@ func (step writeFileStep) apply() error {
 		}
 		if err := os.MkdirAll(step.createDirectory, directoryMode); err != nil {
 			return fmt.Errorf("create %s: %w", step.createDirectory, err)
+		}
+	}
+	if target, err := os.Readlink(step.path); err == nil {
+		*step.previousLink = target
+		if err := os.Remove(step.path); err != nil {
+			return fmt.Errorf("replace link %s: %w", step.path, err)
 		}
 	}
 	previous, err := os.ReadFile(step.path)
@@ -139,6 +148,12 @@ func (step writeFileStep) apply() error {
 func (step writeFileStep) undo() error {
 	if step.createDirectory != "" {
 		return removeAll(step.createDirectory)
+	}
+	if *step.previousLink != "" {
+		if err := removeAll(step.path); err != nil {
+			return err
+		}
+		return createSymlinkStep{path: step.path, target: *step.previousLink}.apply()
 	}
 	if *step.previous == nil {
 		return removeAll(step.path)

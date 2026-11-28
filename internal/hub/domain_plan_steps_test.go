@@ -234,3 +234,44 @@ func TestRemoveAll(t *testing.T) {
 
 	assert.Error(t, removeAll(filepath.Join(root, "locked", "inner")))
 }
+
+func TestWriteFileStep_ReplacesALinkInsteadOfWritingThroughIt(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"dotfiles/notes.md": "---\ndescription: Notes\n---\n", "library/my-notes/x": "x"})
+	path := filepath.Join(root, "library/my-notes/SKILL.md")
+	require.NoError(t, os.Symlink(filepath.Join(root, "dotfiles/notes.md"), path))
+	step := newWriteFileStep(path, []byte("---\nname: my-notes\ndescription: Notes\n---\n"), "", "")
+
+	require.NoError(t, step.apply())
+	writtenIsLink := linkTargetOrEmpty(path)
+	written := readFile(t, path)
+	require.NoError(t, step.undo())
+
+	assert.Empty(t, writtenIsLink)
+	assert.Equal(t, "---\nname: my-notes\ndescription: Notes\n---\n", written)
+	assert.Equal(t, "---\ndescription: Notes\n---\n", readFile(t, filepath.Join(root, "dotfiles/notes.md")))
+	assert.Equal(t, filepath.Join(root, "dotfiles/notes.md"), linkTarget(t, path))
+
+	lockedLink := filepath.Join(root, "locked/SKILL.md")
+	require.NoError(t, os.MkdirAll(filepath.Dir(lockedLink), 0o755))
+	require.NoError(t, os.Symlink("elsewhere", lockedLink))
+	readOnly(t, filepath.Dir(lockedLink))
+	assert.ErrorContains(t, newWriteFileStep(lockedLink, []byte("x"), "", "").apply(), "replace link")
+}
+
+func TestWriteFileStep_UndoOfAReplacedLinkFails(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"target.md": "t", "dir/x": "x"})
+	path := filepath.Join(root, "dir/SKILL.md")
+	require.NoError(t, os.Symlink(filepath.Join(root, "target.md"), path))
+	step := newWriteFileStep(path, []byte("new"), "", "")
+	require.NoError(t, step.apply())
+	readOnly(t, filepath.Join(root, "dir"))
+
+	assert.Error(t, step.undo())
+}
+
+func linkTargetOrEmpty(path string) string {
+	target, _ := os.Readlink(path)
+	return target
+}
