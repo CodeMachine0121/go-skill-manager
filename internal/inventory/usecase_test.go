@@ -1,0 +1,150 @@
+package inventory
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/skill-manager/internal/hub"
+	"github.com/CodeMachine0121/skill-manager/internal/provider"
+)
+
+func states(claude, codex, antigravity State) map[provider.Assistant]State {
+	return map[provider.Assistant]State{provider.Claude: claude, provider.Codex: codex, provider.Antigravity: antigravity}
+}
+
+func TestInventoryUseCase_Overview(t *testing.T) {
+	env := newEnvironment(t)
+	env.admit(t, "clarify", skillFile("clarify"), false, provider.Claude, provider.Codex, provider.Antigravity)
+	env.admit(t, "prd", "---\ndescription: Write a PRD\n---\nUse Bash.\n", true, provider.Claude)
+	env.admit(t, "old-helper", skillFile("old-helper"), false, provider.Claude)
+	require.NoError(t, os.RemoveAll(filepath.Join(env.library, "old-helper")))
+	env.admit(t, "commit", skillFile("commit"), false)
+	writeTree(t, env.path(".agents/skills/commit"), map[string]string{"SKILL.md": skillFile("commit")})
+	writeTree(t, env.path(".agents/skills/pdf"), map[string]string{"SKILL.md": skillFile("pdf")})
+	require.NoError(t, os.MkdirAll(env.path(".codex/skills"), 0o755))
+	require.NoError(t, os.Symlink(env.path("deleted-pdf"), env.path(".codex/skills/pdf")))
+	require.NoError(t, os.Symlink(env.path("deleted"), env.path(".agents/skills/gone")))
+
+	overview, err := env.useCase.Overview(context.Background(), OverviewRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, []AssistantDto{
+		{Key: provider.Claude, DisplayName: "Claude Code"}, {Key: provider.Codex, DisplayName: "Codex"}, {Key: provider.Antigravity, DisplayName: "Antigravity"},
+	}, overview.Assistants)
+	assert.Equal(t, []RowDto{
+		{Name: "clarify", Kind: "owned", States: states(StateAvailable, StateAvailable, StateAvailable)},
+		{Name: "commit", Kind: "owned", States: states(StateAbsent, StateOwn, StateAbsent)},
+		{Name: "old-helper", Kind: "owned", States: states(StateBroken, StateAbsent, StateAbsent), Notes: []string{"its SKILL.md cannot be read"}},
+		{Name: "prd", Kind: "linked", States: states(StateAvailable, StateUnusable, StateAbsent),
+			Notes: []string{"mentions tool names of one assistant: Bash (Claude Code)"}},
+	}, overview.Library)
+	assert.Equal(t, []RowDto{
+		{Name: "gone", States: states(StateAbsent, StateBroken, StateAbsent)},
+		{Name: "pdf", States: states(StateAbsent, StateOwn, StateAbsent)},
+	}, overview.Unmanaged)
+}
+
+func TestInventoryUseCase_Filters(t *testing.T) {
+	env := newEnvironment(t)
+	env.admit(t, "clarify", skillFile("clarify"), false, provider.Codex)
+	env.admit(t, "commit", skillFile("commit"), false)
+	env.admit(t, "my-notes", skillFile("my-notes"), false, provider.Claude)
+	writeTree(t, env.path(".agents/skills/pdf"), map[string]string{"SKILL.md": skillFile("pdf")})
+	writeTree(t, env.path(".claude/skills/draft"), map[string]string{"SKILL.md": skillFile("draft")})
+	tests := []struct {
+		name              string
+		request           OverviewRequest
+		expectedLibrary   []string
+		expectedUnmanaged []string
+	}{
+		{name: "only what Codex is missing", request: OverviewRequest{Missing: provider.Codex},
+			expectedLibrary: []string{"commit", "my-notes"}, expectedUnmanaged: []string{"draft"}},
+		{name: "only what Codex has", request: OverviewRequest{Assistant: provider.Codex},
+			expectedLibrary: []string{"clarify"}, expectedUnmanaged: []string{"pdf"}},
+		{name: "only skills not in the library", request: OverviewRequest{UnmanagedOnly: true},
+			expectedLibrary: []string{}, expectedUnmanaged: []string{"draft", "pdf"}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			overview, err := env.useCase.Overview(context.Background(), testCase.request)
+
+			require.NoError(t, err)
+			assert.Equal(t, testCase.expectedLibrary, names(overview.Library))
+			assert.Equal(t, testCase.expectedUnmanaged, names(overview.Unmanaged))
+		})
+	}
+}
+
+func TestInventoryUseCase_ConnectionReplacedByTheDeveloperIsBroken(t *testing.T) {
+	env := newEnvironment(t)
+	env.admit(t, "clarify", skillFile("clarify"), false, provider.Codex)
+	require.NoError(t, os.Remove(env.path(".agents/skills/clarify")))
+	writeTree(t, env.path(".agents/skills/clarify"), map[string]string{"SKILL.md": skillFile("clarify")})
+
+	overview, err := env.useCase.Overview(context.Background(), OverviewRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, StateBroken, overview.Library[0].States[provider.Codex])
+}
+
+func TestInventoryUseCase_LinkedSkillThatLostItsNameIsUnusableForCodex(t *testing.T) {
+	env := newEnvironment(t)
+	env.admit(t, "prd", skillFile("prd"), true, provider.Codex)
+	require.NoError(t, os.WriteFile(env.path("sources/prd/SKILL.md"), []byte("---\ndescription: Write a PRD\n---\n"), 0o644))
+
+	overview, err := env.useCase.Overview(context.Background(), OverviewRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, StateUnusable, overview.Library[0].States[provider.Codex])
+	assert.Empty(t, overview.Unmanaged)
+}
+
+func TestInventoryUseCase_UnrecordedLinkToALinkedSkillIsNotTheAssistantsOwn(t *testing.T) {
+	env := newEnvironment(t)
+	env.admit(t, "prd", "---\ndescription: Write a PRD\n---\n", true)
+	require.NoError(t, os.MkdirAll(env.path(".agents/skills"), 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(env.library, "prd"), env.path(".agents/skills/prd")))
+
+	overview, err := env.useCase.Overview(context.Background(), OverviewRequest{})
+
+	require.NoError(t, err)
+	assert.Equal(t, StateUnusable, overview.Library[0].States[provider.Codex])
+}
+
+func TestInventoryUseCase_Failures(t *testing.T) {
+	env := newEnvironment(t)
+	writeTree(t, filepath.Join(env.library, hub.MetadataDirectory), map[string]string{"registry.json": "{broken"})
+	_, loadErr := env.useCase.Overview(context.Background(), OverviewRequest{})
+
+	env = newEnvironment(t)
+	writeTree(t, env.path(".claude/skills/a"), map[string]string{"SKILL.md": "x"})
+	require.NoError(t, os.Chmod(env.path(".claude/skills"), 0o000))
+	t.Cleanup(func() { _ = os.Chmod(env.path(".claude/skills"), 0o755) })
+	_, scanErr := env.useCase.Overview(context.Background(), OverviewRequest{})
+
+	assert.Error(t, loadErr)
+	assert.ErrorContains(t, scanErr, "scan assistants")
+}
+
+func TestState_Marks(t *testing.T) {
+	assert.Equal(t, "✓", StateAvailable.Mark())
+	assert.Equal(t, "●", StateOwn.Mark())
+	assert.Equal(t, "·", StateAbsent.Mark())
+	assert.Equal(t, "⚠", StateUnusable.Mark())
+	assert.Equal(t, "✗", StateBroken.Mark())
+	assert.True(t, StateOwn.Has())
+	assert.False(t, StateBroken.Has())
+}
+
+func names(rows []RowDto) []string {
+	found := []string{}
+	for _, row := range rows {
+		found = append(found, row.Name)
+	}
+	return found
+}
