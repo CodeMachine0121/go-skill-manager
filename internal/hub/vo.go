@@ -1,0 +1,101 @@
+package hub
+
+import "github.com/CodeMachine0121/skill-manager/internal/provider"
+
+// Kind is how a library skill holds its content.
+type Kind string
+
+// Skill kinds.
+const (
+	KindOwned     Kind = "owned"
+	KindLinked    Kind = "linked"
+	KindGenerated Kind = "generated"
+)
+
+// Placement is how a skill's content enters the library.
+type Placement string
+
+// Placements.
+const (
+	// PlacementMove moves the folder into the library (owned).
+	PlacementMove Placement = "move"
+	// PlacementCopy copies the folder into the library (owned).
+	PlacementCopy Placement = "copy"
+	// PlacementLink leaves the folder where it is and refers to it (linked).
+	PlacementLink Placement = "link"
+	// PlacementGenerate writes generated content (generated).
+	PlacementGenerate Placement = "generate"
+)
+
+// OriginType is the kind of place a skill came from.
+type OriginType string
+
+// Origin types.
+const (
+	OriginAssistant  OriginType = "assistant"
+	OriginFolder     OriginType = "folder"
+	OriginRepository OriginType = "repository"
+	OriginCommand    OriginType = "command"
+	OriginBundle     OriginType = "bundle"
+)
+
+// OriginVo is where a skill came from, and what is needed to return or refresh it.
+type OriginVo struct {
+	Type      OriginType
+	Assistant provider.Assistant
+	// Path is the original folder, or the slash-command file for generated skills.
+	Path       string
+	Repository string
+	Reference  string
+	// Subpath is the skill folder's path inside the repository.
+	Subpath string
+	Commit  string
+	// ContentHash fingerprints the content as the library last wrote it.
+	ContentHash string
+	// SourceHash fingerprints the slash command a generated skill was built from.
+	SourceHash string
+	Bundle     string
+}
+
+// ToRecord turns the origin into its stored form.
+func (origin OriginVo) ToRecord() OriginRecord {
+	return OriginRecord{
+		Type:        string(origin.Type),
+		Assistant:   string(origin.Assistant),
+		Path:        origin.Path,
+		Repository:  origin.Repository,
+		Reference:   origin.Reference,
+		Subpath:     origin.Subpath,
+		Commit:      origin.Commit,
+		ContentHash: origin.ContentHash,
+		SourceHash:  origin.SourceHash,
+		Bundle:      origin.Bundle,
+	}
+}
+
+// AdmissionVo describes one skill to take into the library.
+type AdmissionVo struct {
+	// Name is the skill's own name: the name its SKILL.md states, or its folder name.
+	Name string
+	// As takes the skill in under a different name (owned and generated skills only).
+	As string
+	// Source is the folder to move, copy or link. Unused for generated skills.
+	Source    string
+	Placement Placement
+	// Content is the SKILL.md of a generated skill.
+	Content []byte
+	Origin  OriginVo
+	// Assistants are given the skill once it is in the library.
+	Assistants []provider.Assistant
+	// OriginAssistant keeps the skill: OriginPath (its old place) becomes a connection to the library.
+	OriginAssistant provider.Assistant
+	OriginPath      string
+}
+
+// TargetName is the name the skill has in the library.
+func (admission AdmissionVo) TargetName() string {
+	if admission.As != "" {
+		return admission.As
+	}
+	return admission.Name
+}

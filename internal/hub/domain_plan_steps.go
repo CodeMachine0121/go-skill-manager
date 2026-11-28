@@ -1,0 +1,339 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"syscall"
+
+	"github.com/CodeMachine0121/skill-manager/internal/skill"
+)
+
+const (
+	directoryMode = 0o755
+	fileMode      = 0o644
+)
+
+// moveTreeStep moves a folder; across filesystems it copies, verifies, then deletes the original.
+type moveTreeStep struct {
+	from        string
+	to          string
+	description string
+	rename      func(from, to string) error
+	copy        func(from, to string) error
+}
+
+func (step moveTreeStep) apply() error {
+	return step.move(step.from, step.to)
+}
+
+func (step moveTreeStep) undo() error {
+	return step.move(step.to, step.from)
+}
+
+func (step moveTreeStep) describe() string {
+	return step.description
+}
+
+func (step moveTreeStep) move(from, to string) error {
+	if _, err := os.Lstat(to); err == nil {
+		return fmt.Errorf("%s: %w", to, ErrPathExists)
+	}
+	if err := os.MkdirAll(filepath.Dir(to), directoryMode); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(to), err)
+	}
+	rename := step.rename
+	if rename == nil {
+		rename = os.Rename
+	}
+	err := rename(from, to)
+	if !errors.Is(err, syscall.EXDEV) {
+		if err != nil {
+			return fmt.Errorf("move %s: %w", from, err)
+		}
+		return nil
+	}
+	copyFolder := step.copy
+	if copyFolder == nil {
+		copyFolder = copyTree
+	}
+	if err := copyFolder(from, to); err != nil {
+		_ = os.RemoveAll(to)
+		return err
+	}
+	if err := verifySameContent(from, to); err != nil {
+		_ = os.RemoveAll(to)
+		return err
+	}
+	if err := os.RemoveAll(from); err != nil {
+		return fmt.Errorf("remove %s after copying it: %w", from, err)
+	}
+	return nil
+}
+
+// copyTreeStep copies a folder into place.
+type copyTreeStep struct {
+	from        string
+	to          string
+	description string
+}
+
+func (step copyTreeStep) apply() error {
+	if _, err := os.Lstat(step.to); err == nil {
+		return fmt.Errorf("%s: %w", step.to, ErrPathExists)
+	}
+	if err := copyTree(step.from, step.to); err != nil {
+		_ = os.RemoveAll(step.to)
+		return err
+	}
+	return nil
+}
+
+func (step copyTreeStep) undo() error {
+	if err := os.RemoveAll(step.to); err != nil {
+		return fmt.Errorf("remove %s: %w", step.to, err)
+	}
+	return nil
+}
+
+func (step copyTreeStep) describe() string {
+	return step.description
+}
+
+// writeFileStep writes a file, optionally creating the folder that holds it.
+type writeFileStep struct {
+	path            string
+	content         []byte
+	createDirectory string
+	description     string
+	previous        *[]byte
+}
+
+func newWriteFileStep(path string, content []byte, createDirectory, description string) writeFileStep {
+	return writeFileStep{path: path, content: content, createDirectory: createDirectory, description: description, previous: new([]byte)}
+}
+
+func (step writeFileStep) apply() error {
+	if step.createDirectory != "" {
+		if _, err := os.Lstat(step.createDirectory); err == nil {
+			return fmt.Errorf("%s: %w", step.createDirectory, ErrPathExists)
+		}
+		if err := os.MkdirAll(step.createDirectory, directoryMode); err != nil {
+			return fmt.Errorf("create %s: %w", step.createDirectory, err)
+		}
+	}
+	previous, err := os.ReadFile(step.path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read %s: %w", step.path, err)
+	}
+	*step.previous = previous
+	if err := os.WriteFile(step.path, step.content, fileMode); err != nil {
+		return fmt.Errorf("write %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step writeFileStep) undo() error {
+	if step.createDirectory != "" {
+		return removeAll(step.createDirectory)
+	}
+	if *step.previous == nil {
+		return removeAll(step.path)
+	}
+	if err := os.WriteFile(step.path, *step.previous, fileMode); err != nil {
+		return fmt.Errorf("restore %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step writeFileStep) describe() string {
+	return step.description
+}
+
+// createSymlinkStep creates a link at path pointing to target.
+type createSymlinkStep struct {
+	path        string
+	target      string
+	description string
+}
+
+func (step createSymlinkStep) apply() error {
+	if err := os.MkdirAll(filepath.Dir(step.path), directoryMode); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(step.path), err)
+	}
+	if err := os.Symlink(step.target, step.path); err != nil {
+		return fmt.Errorf("link %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step createSymlinkStep) undo() error {
+	if err := os.Remove(step.path); err != nil {
+		return fmt.Errorf("remove link %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step createSymlinkStep) describe() string {
+	return step.description
+}
+
+// removeSymlinkStep removes the link at path.
+type removeSymlinkStep struct {
+	path        string
+	description string
+	target      *string
+}
+
+func newRemoveSymlinkStep(path, description string) removeSymlinkStep {
+	return removeSymlinkStep{path: path, description: description, target: new(string)}
+}
+
+func (step removeSymlinkStep) apply() error {
+	target, err := os.Readlink(step.path)
+	if err != nil {
+		return fmt.Errorf("read link %s: %w", step.path, err)
+	}
+	*step.target = target
+	if err := os.Remove(step.path); err != nil {
+		return fmt.Errorf("remove link %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step removeSymlinkStep) undo() error {
+	if err := os.Symlink(*step.target, step.path); err != nil {
+		return fmt.Errorf("restore link %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step removeSymlinkStep) describe() string {
+	return step.description
+}
+
+// removeTreeStep moves a folder into the library's trash and deletes it only once the whole plan succeeded.
+type removeTreeStep struct {
+	path        string
+	trash       string
+	description string
+}
+
+func (step removeTreeStep) apply() error {
+	if err := os.MkdirAll(filepath.Dir(step.trash), directoryMode); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(step.trash), err)
+	}
+	if err := os.Rename(step.path, step.trash); err != nil {
+		return fmt.Errorf("remove %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step removeTreeStep) undo() error {
+	if err := os.Rename(step.trash, step.path); err != nil {
+		return fmt.Errorf("restore %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step removeTreeStep) finalize() {
+	_ = os.RemoveAll(step.trash)
+}
+
+func (step removeTreeStep) describe() string {
+	return step.description
+}
+
+// saveRegistryStep persists the library's remembered state, fingerprinting freshly written skills first.
+type saveRegistryStep struct {
+	ctx        context.Context
+	repository iRegistryRepository
+	library    *LibraryDomain
+	previous   RegistryRecord
+	hashSkills []string
+}
+
+func (step saveRegistryStep) apply() error {
+	for _, name := range step.hashSkills {
+		hash, err := skill.NewFolderDomain(step.library.SkillPath(name)).ContentHash()
+		if err != nil {
+			return err
+		}
+		record, _ := step.library.Skill(name)
+		origin := record.Origin
+		origin.ContentHash = hash
+		step.library.SetOrigin(name, origin)
+	}
+	if err := step.repository.Save(step.ctx, step.library.ToEntity()); err != nil {
+		return fmt.Errorf("save registry: %w", err)
+	}
+	return nil
+}
+
+func (step saveRegistryStep) undo() error {
+	if err := step.repository.Save(step.ctx, step.previous); err != nil {
+		return fmt.Errorf("restore registry: %w", err)
+	}
+	return nil
+}
+
+func (step saveRegistryStep) describe() string {
+	return ""
+}
+
+func removeAll(path string) error {
+	if err := os.RemoveAll(path); err != nil {
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+	return nil
+}
+
+func copyTree(from, to string) error {
+	root, err := filepath.EvalSymlinks(from)
+	if err != nil {
+		return fmt.Errorf("resolve %s: %w", from, err)
+	}
+	err = filepath.Walk(root, func(path string, info fs.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		destination := filepath.Join(to, path[len(root):])
+		switch {
+		case info.IsDir() && info.Name() == ".git":
+			return filepath.SkipDir
+		case info.IsDir():
+			return os.MkdirAll(destination, info.Mode().Perm()|0o700)
+		case info.Mode()&fs.ModeSymlink != 0:
+			target, _ := os.Readlink(path)
+			return os.Symlink(target, destination)
+		default:
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return fmt.Errorf("read %s: %w", path, err)
+			}
+			return os.WriteFile(destination, content, info.Mode().Perm())
+		}
+	})
+	if err != nil {
+		return fmt.Errorf("copy %s to %s: %w", from, to, err)
+	}
+	return nil
+}
+
+func verifySameContent(original, copied string) error {
+	originalHash, err := skill.NewFolderDomain(original).ContentHash()
+	if err != nil {
+		return err
+	}
+	copiedHash, err := skill.NewFolderDomain(copied).ContentHash()
+	if err != nil {
+		return err
+	}
+	if originalHash != copiedHash {
+		return fmt.Errorf("copy of %s differs from the original: %w", original, ErrChangeFailed)
+	}
+	return nil
+}

@@ -1,0 +1,434 @@
+package hub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/CodeMachine0121/skill-manager/internal/provider"
+	"github.com/CodeMachine0121/skill-manager/internal/skill"
+)
+
+// LibraryUseCase is the only writer of the skill library and of assistant skill folders.
+type LibraryUseCase struct {
+	repository iRegistryRepository
+	catalog    provider.CatalogDomain
+	root       string
+}
+
+// NewLibraryUseCase builds the library rooted at root.
+func NewLibraryUseCase(repository iRegistryRepository, catalog provider.CatalogDomain, root string) *LibraryUseCase {
+	return &LibraryUseCase{repository: repository, catalog: catalog, root: root}
+}
+
+// Admit takes skills into the library and connects them. Skills that break a rule are rejected and reported in
+// the returned error; the others are still taken in, all together or not at all.
+func (useCase *LibraryUseCase) Admit(ctx context.Context, request AdmitRequest) (ChangeReportDto, error) {
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	plan := &ChangePlanDomain{}
+	report := ChangeReportDto{DryRun: request.DryRun}
+	rejections := []error{}
+	hashSkills := []string{}
+	for _, admission := range request.Skills {
+		hashed, err := useCase.planAdmission(library, plan, &report, admission)
+		if err != nil {
+			rejections = append(rejections, err)
+			continue
+		}
+		if hashed {
+			hashSkills = append(hashSkills, admission.TargetName())
+		}
+	}
+	if !plan.Empty() {
+		report, err = useCase.run(ctx, plan, report, library, previous, hashSkills)
+		if err != nil {
+			return report, err
+		}
+	}
+	return report, errors.Join(rejections...)
+}
+
+// Connect gives a library skill to assistants.
+func (useCase *LibraryUseCase) Connect(ctx context.Context, request ConnectionRequest) (ChangeReportDto, error) {
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	record, found := library.Skill(request.Skill)
+	if !found {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrSkillNotInLibrary)
+	}
+	document, err := skill.NewFolderDomain(library.SkillPath(request.Skill)).Document()
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	plan := &ChangePlanDomain{}
+	report := ChangeReportDto{DryRun: request.DryRun}
+	recorded := false
+	for _, assistant := range request.Assistants {
+		recorded = useCase.planConnection(library, plan, &report, request.Skill, Kind(record.Kind), document, assistant) || recorded
+	}
+	if plan.Empty() && !recorded {
+		return report, nil
+	}
+	return useCase.run(ctx, plan, report, library, previous, nil)
+}
+
+// Disconnect takes a library skill away from assistants; the skill stays in the library.
+func (useCase *LibraryUseCase) Disconnect(ctx context.Context, request DisconnectionRequest) (ChangeReportDto, error) {
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	if !library.Has(request.Skill) {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrSkillNotInLibrary)
+	}
+	plan := &ChangePlanDomain{}
+	report := ChangeReportDto{DryRun: request.DryRun}
+	forgotten := false
+	for _, assistant := range request.Assistants {
+		connection, found := library.Connection(assistant, request.Skill)
+		if !found {
+			report.Skipped = append(report.Skipped, SkippedDto{
+				Subject: request.Skill,
+				Reason:  fmt.Sprintf("%s does not use %s from the library", assistant.DisplayName(), request.Skill),
+			})
+			continue
+		}
+		library.RemoveConnection(assistant, request.Skill)
+		forgotten = true
+		if !pointsTo(connection.Path, library.SkillPath(request.Skill)) {
+			report.Notes = append(report.Notes, fmt.Sprintf("left %s alone: it no longer points to the library", connection.Path))
+			continue
+		}
+		plan.Add(newRemoveSymlinkStep(connection.Path, fmt.Sprintf("disconnect %s: remove %s", assistant.DisplayName(), connection.Path)))
+	}
+	if !forgotten {
+		return report, nil
+	}
+	return useCase.run(ctx, plan, report, library, previous, nil)
+}
+
+// Remove takes a skill out of the library: every connection goes, and the skill is deleted or returned to where it came from.
+func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalRequest) (ChangeReportDto, error) {
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	record, found := library.Skill(request.Skill)
+	if !found {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrSkillNotInLibrary)
+	}
+	skillPath := library.SkillPath(request.Skill)
+	origin := record.Origin
+	if request.Restore {
+		if origin.Type != string(OriginAssistant) || origin.Path == "" {
+			return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNothingToRestore)
+		}
+		if _, err := os.Lstat(origin.Path); err == nil && !pointsTo(origin.Path, skillPath) {
+			return ChangeReportDto{}, fmt.Errorf("%s: %s: %w", request.Skill, origin.Path, ErrOriginOccupied)
+		}
+	} else if Kind(record.Kind) == KindOwned && !request.Confirmed && !request.DryRun {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrConfirmationRequired)
+	}
+	plan := &ChangePlanDomain{}
+	for _, connection := range library.ConnectionsOf(request.Skill) {
+		if pointsTo(connection.Path, skillPath) {
+			plan.Add(newRemoveSymlinkStep(connection.Path, fmt.Sprintf("disconnect %s: remove %s",
+				provider.Assistant(connection.Assistant).DisplayName(), connection.Path)))
+		}
+	}
+	_, statErr := os.Lstat(skillPath)
+	switch {
+	case statErr != nil:
+	case request.Restore && Kind(record.Kind) == KindOwned:
+		plan.Add(moveTreeStep{from: skillPath, to: origin.Path, description: fmt.Sprintf("return %s to %s", request.Skill, origin.Path)})
+	case request.Restore:
+		plan.Add(newRemoveSymlinkStep(skillPath, fmt.Sprintf("remove %s from the library", request.Skill)))
+		plan.Add(createSymlinkStep{path: origin.Path, target: record.Target, description: fmt.Sprintf("return %s to %s", request.Skill, origin.Path)})
+	case Kind(record.Kind) == KindLinked:
+		plan.Add(newRemoveSymlinkStep(skillPath, fmt.Sprintf("remove %s from the library (its folder %s is kept)", request.Skill, record.Target)))
+	default:
+		plan.Add(removeTreeStep{path: skillPath, trash: library.TrashPath(request.Skill), description: fmt.Sprintf("delete %s from the library", request.Skill)})
+	}
+	library.RemoveSkill(request.Skill)
+	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, nil)
+}
+
+// Replace swaps an owned skill's content for a newer version, keeping its connections.
+func (useCase *LibraryUseCase) Replace(ctx context.Context, request ReplacementRequest) (ChangeReportDto, error) {
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	record, found := library.Skill(request.Skill)
+	if !found {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrSkillNotInLibrary)
+	}
+	if Kind(record.Kind) != KindOwned {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNotOwned)
+	}
+	name, document, err := useCase.validatedDocument(skill.NewFolderDomain(request.Source).Document, request.Skill)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	skillPath := library.SkillPath(request.Skill)
+	plan := &ChangePlanDomain{}
+	plan.Add(removeTreeStep{path: skillPath, trash: library.TrashPath(request.Skill), description: ""})
+	plan.Add(copyTreeStep{from: request.Source, to: skillPath, description: fmt.Sprintf("replace %s with %s", request.Skill, request.Source)})
+	if document.Name() != name.String() {
+		plan.Add(newWriteFileStep(filepath.Join(skillPath, skill.DocumentFileName), document.WithName(name).Bytes(), "", ""))
+	}
+	library.SetOrigin(request.Skill, request.Origin.ToRecord())
+	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, []string{request.Skill})
+}
+
+// Repair rebuilds generated skills whose slash command changed, forgets skills whose folder is gone, and fixes
+// the connections skillmgr created.
+func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest) (ChangeReportDto, error) {
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	plan := &ChangePlanDomain{}
+	report := ChangeReportDto{DryRun: request.DryRun}
+	changed := false
+	for _, name := range library.Names() {
+		record, _ := library.Skill(name)
+		skillPath := library.SkillPath(name)
+		if _, err := os.Lstat(skillPath); err != nil {
+			for _, connection := range library.ConnectionsOf(name) {
+				if pointsTo(connection.Path, skillPath) {
+					plan.Add(newRemoveSymlinkStep(connection.Path, fmt.Sprintf("remove connection %s", connection.Path)))
+				}
+			}
+			library.RemoveSkill(name)
+			report.Notes = append(report.Notes, fmt.Sprintf("forgot %s: its folder %s is missing", name, skillPath))
+			changed = true
+			continue
+		}
+		if Kind(record.Kind) == KindLinked {
+			if _, err := os.Stat(skillPath); err != nil {
+				report.Notes = append(report.Notes, fmt.Sprintf("%s is broken: %s no longer exists", name, record.Target))
+			}
+		}
+		if Kind(record.Kind) == KindGenerated {
+			changed = useCase.planRebuild(library, plan, &report, name, record) || changed
+		}
+	}
+	for _, connection := range library.Connections() {
+		assistant := provider.Assistant(connection.Assistant)
+		skillPath := library.SkillPath(connection.Skill)
+		if !library.Has(connection.Skill) {
+			if pointsTo(connection.Path, skillPath) {
+				plan.Add(newRemoveSymlinkStep(connection.Path, fmt.Sprintf("remove connection %s", connection.Path)))
+			}
+			library.RemoveConnection(assistant, connection.Skill)
+			changed = true
+			continue
+		}
+		if _, err := os.Lstat(connection.Path); err != nil {
+			plan.Add(createSymlinkStep{path: connection.Path, target: skillPath,
+				description: fmt.Sprintf("reconnect %s: %s → %s", assistant.DisplayName(), connection.Path, skillPath)})
+			continue
+		}
+		if !pointsTo(connection.Path, skillPath) {
+			library.RemoveConnection(assistant, connection.Skill)
+			report.Notes = append(report.Notes, fmt.Sprintf("%s is no longer managed: it does not point to the library", connection.Path))
+			changed = true
+		}
+	}
+	if plan.Empty() && !changed {
+		report.Notes = append(report.Notes, "Everything is in order")
+		return report, nil
+	}
+	return useCase.run(ctx, plan, report, library, previous, nil)
+}
+
+// Snapshot describes the whole library.
+func (useCase *LibraryUseCase) Snapshot(ctx context.Context) (LibrarySnapshotDto, error) {
+	library, _, err := useCase.load(ctx)
+	if err != nil {
+		return LibrarySnapshotDto{}, err
+	}
+	snapshot := LibrarySnapshotDto{Root: library.Root()}
+	for _, name := range library.Names() {
+		record, _ := library.Skill(name)
+		connections := []ConnectionDto{}
+		for _, connection := range library.ConnectionsOf(name) {
+			connections = append(connections, ConnectionDto{Assistant: provider.Assistant(connection.Assistant), Path: connection.Path})
+		}
+		snapshot.Skills = append(snapshot.Skills, LibrarySkillDto{
+			Name:        name,
+			Kind:        Kind(record.Kind),
+			Path:        library.SkillPath(name),
+			Target:      record.Target,
+			Origin:      record.Origin.ToVo(),
+			Connections: connections,
+		})
+	}
+	return snapshot, nil
+}
+
+func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *ChangePlanDomain, report *ChangeReportDto, admission AdmissionVo) (bool, error) {
+	readDocument := skill.NewFolderDomain(admission.Source).Document
+	if admission.Placement == PlacementGenerate {
+		readDocument = func() (skill.DocumentDomain, error) { return skill.NewDocumentDomain(admission.Content) }
+	}
+	name, document, err := useCase.validatedDocument(readDocument, admission.TargetName())
+	if err != nil {
+		return false, err
+	}
+	if library.Has(name.String()) {
+		return false, fmt.Errorf("%s: %w", name, ErrSkillExists)
+	}
+	if admission.Placement == PlacementLink && document.HasStatedName() && document.Name() != name.String() {
+		return false, fmt.Errorf("%s (states %q): %w", name, document.Name(), ErrLinkedNameMismatch)
+	}
+	skillPath := library.SkillPath(name.String())
+	documentPath := filepath.Join(skillPath, skill.DocumentFileName)
+	kind := KindOwned
+	switch admission.Placement {
+	case PlacementMove:
+		plan.Add(moveTreeStep{from: admission.Source, to: skillPath, description: fmt.Sprintf("move %s into the library as %s", admission.Source, skillPath)})
+	case PlacementCopy:
+		plan.Add(copyTreeStep{from: admission.Source, to: skillPath, description: fmt.Sprintf("copy %s into the library as %s", admission.Source, skillPath)})
+	case PlacementLink:
+		kind = KindLinked
+		plan.Add(createSymlinkStep{path: skillPath, target: admission.Source, description: fmt.Sprintf("link %s into the library from %s", name, admission.Source)})
+	case PlacementGenerate:
+		kind = KindGenerated
+		plan.Add(newWriteFileStep(documentPath, document.WithName(name).Bytes(), skillPath, fmt.Sprintf("generate %s in the library", name)))
+	}
+	if kind == KindOwned && document.Name() != name.String() {
+		plan.Add(newWriteFileStep(documentPath, document.WithName(name).Bytes(), "",
+			fmt.Sprintf("state the name %q in %s", name, documentPath)))
+	}
+	record := SkillRecord{Kind: string(kind), Origin: admission.Origin.ToRecord()}
+	if kind == KindLinked {
+		record.Target = admission.Source
+	}
+	library.AddSkill(name.String(), record)
+	if admission.OriginPath != "" {
+		if kind == KindLinked {
+			plan.Add(newRemoveSymlinkStep(admission.OriginPath, ""))
+		}
+		plan.Add(createSymlinkStep{path: admission.OriginPath, target: skillPath,
+			description: fmt.Sprintf("connect %s: %s → %s", admission.OriginAssistant.DisplayName(), admission.OriginPath, skillPath)})
+		library.AddConnection(ConnectionRecord{Skill: name.String(), Assistant: string(admission.OriginAssistant), Path: admission.OriginPath})
+	}
+	for _, assistant := range admission.Assistants {
+		if assistant == admission.OriginAssistant && admission.OriginPath != "" {
+			continue
+		}
+		useCase.planConnection(library, plan, report, name.String(), kind, document, assistant)
+	}
+	return kind != KindLinked, nil
+}
+
+// planConnection plans one assistant's connection; it reports whether it recorded an existing link without a step.
+func (useCase *LibraryUseCase) planConnection(library *LibraryDomain, plan *ChangePlanDomain, report *ChangeReportDto,
+	name string, kind Kind, document skill.DocumentDomain, assistant provider.Assistant) bool {
+	if _, found := library.Connection(assistant, name); found {
+		report.Skipped = append(report.Skipped, SkippedDto{Subject: name, Reason: fmt.Sprintf("%s is already available to %s", name, assistant.DisplayName())})
+		return false
+	}
+	if assistant.RequiresStatedName() && kind == KindLinked && !document.HasStatedName() {
+		report.Skipped = append(report.Skipped, SkippedDto{Subject: name, Reason: fmt.Sprintf(
+			"%s needs a name stated in the skill's own SKILL.md (%s)", assistant.DisplayName(), filepath.Join(library.SkillPath(name), skill.DocumentFileName))})
+		return false
+	}
+	skillPath := library.SkillPath(name)
+	path := useCase.catalog.ConnectionPath(assistant, name)
+	connection := ConnectionRecord{Skill: name, Assistant: string(assistant), Path: path}
+	if _, err := os.Lstat(path); err == nil {
+		if pointsTo(path, skillPath) {
+			library.AddConnection(connection)
+			return true
+		}
+		report.Skipped = append(report.Skipped, SkippedDto{Subject: name, Reason: fmt.Sprintf("%s already has its own %s; skipped", assistant.DisplayName(), name)})
+		return false
+	}
+	plan.Add(createSymlinkStep{path: path, target: skillPath, description: fmt.Sprintf("connect %s: %s → %s", assistant.DisplayName(), path, skillPath)})
+	library.AddConnection(connection)
+	return false
+}
+
+func (useCase *LibraryUseCase) planRebuild(library *LibraryDomain, plan *ChangePlanDomain, report *ChangeReportDto, name string, record SkillRecord) bool {
+	content, err := os.ReadFile(record.Origin.Path)
+	if err != nil {
+		report.Notes = append(report.Notes, fmt.Sprintf("%s: its slash command %s can no longer be read", name, record.Origin.Path))
+		return false
+	}
+	command, err := skill.NewCommandDomain(commandName(record.Origin.Path), content)
+	if err != nil {
+		report.Notes = append(report.Notes, fmt.Sprintf("%s: %v", name, err))
+		return false
+	}
+	if command.Fingerprint() == record.Origin.SourceHash {
+		return false
+	}
+	document, err := command.ToDocument(record.Origin.Bundle)
+	if err != nil {
+		report.Notes = append(report.Notes, fmt.Sprintf("%s: %v", name, err))
+		return false
+	}
+	skillName, _ := skill.NewNameVo(name)
+	plan.Add(newWriteFileStep(filepath.Join(library.SkillPath(name), skill.DocumentFileName), document.WithName(skillName).Bytes(), "",
+		fmt.Sprintf("rebuild %s from %s", name, record.Origin.Path)))
+	origin := record.Origin
+	origin.SourceHash = command.Fingerprint()
+	library.SetOrigin(name, origin)
+	return true
+}
+
+func (useCase *LibraryUseCase) validatedDocument(read func() (skill.DocumentDomain, error), requestedName string) (skill.NameVo, skill.DocumentDomain, error) {
+	name, err := skill.NewNameVo(requestedName)
+	if err != nil {
+		return skill.NameVo{}, skill.DocumentDomain{}, err
+	}
+	document, err := read()
+	if err != nil {
+		return skill.NameVo{}, skill.DocumentDomain{}, fmt.Errorf("%s: %w", name, err)
+	}
+	if document.Description() == "" {
+		return skill.NameVo{}, skill.DocumentDomain{}, fmt.Errorf("%s: %w", name, ErrMissingDescription)
+	}
+	return name, document, nil
+}
+
+func (useCase *LibraryUseCase) load(ctx context.Context) (*LibraryDomain, RegistryRecord, error) {
+	record, err := useCase.repository.Load(ctx)
+	if err != nil {
+		return nil, RegistryRecord{}, fmt.Errorf("load registry: %w", err)
+	}
+	return record.ToDomain(useCase.root), record, nil
+}
+
+func (useCase *LibraryUseCase) run(ctx context.Context, plan *ChangePlanDomain, report ChangeReportDto,
+	library *LibraryDomain, previous RegistryRecord, hashSkills []string) (ChangeReportDto, error) {
+	report.Changes = plan.Describe()
+	if report.DryRun {
+		return report, nil
+	}
+	plan.Add(saveRegistryStep{ctx: ctx, repository: useCase.repository, library: library, previous: previous, hashSkills: hashSkills})
+	if err := plan.Execute(); err != nil {
+		return report, err
+	}
+	return report, nil
+}
+
+func pointsTo(path, target string) bool {
+	linkTarget, err := os.Readlink(path)
+	return err == nil && linkTarget == target
+}
+
+func commandName(path string) string {
+	base := filepath.Base(path)
+	return base[:len(base)-len(filepath.Ext(base))]
+}

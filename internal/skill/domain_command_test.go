@@ -81,3 +81,15 @@ func TestNewCommandDomain_RejectsBrokenFrontmatter(t *testing.T) {
 
 	assert.ErrorIs(t, err, ErrInvalidDocument)
 }
+
+func TestCommandDomain_Fingerprint(t *testing.T) {
+	original, err := NewCommandDomain("review", []byte("Review it"))
+	require.NoError(t, err)
+	same, err := NewCommandDomain("review", []byte("Review it"))
+	require.NoError(t, err)
+	edited, err := NewCommandDomain("review", []byte("Review it carefully"))
+	require.NoError(t, err)
+
+	assert.Equal(t, original.Fingerprint(), same.Fingerprint())
+	assert.NotEqual(t, original.Fingerprint(), edited.Fingerprint())
+}

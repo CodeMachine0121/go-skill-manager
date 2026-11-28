@@ -1,0 +1,77 @@
+package hub
+
+import (
+	"sort"
+
+	"github.com/CodeMachine0121/skill-manager/internal/provider"
+)
+
+// RegistryVersion is the format version of registry.json.
+const RegistryVersion = 1
+
+// RegistryRecord is what the library remembers: every skill and every connection skillmgr created.
+type RegistryRecord struct {
+	Version     int                    `json:"version"`
+	Skills      map[string]SkillRecord `json:"skills"`
+	Connections []ConnectionRecord     `json:"connections"`
+}
+
+// SkillRecord is one library skill.
+type SkillRecord struct {
+	Kind   string       `json:"kind"`
+	Target string       `json:"target,omitempty"`
+	Origin OriginRecord `json:"origin"`
+}
+
+// OriginRecord is where a skill came from.
+type OriginRecord struct {
+	Type        string `json:"type"`
+	Assistant   string `json:"assistant,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Repository  string `json:"repository,omitempty"`
+	Reference   string `json:"reference,omitempty"`
+	Subpath     string `json:"subpath,omitempty"`
+	Commit      string `json:"commit,omitempty"`
+	ContentHash string `json:"contentHash,omitempty"`
+	SourceHash  string `json:"sourceHash,omitempty"`
+	Bundle      string `json:"bundle,omitempty"`
+}
+
+// ConnectionRecord is a link skillmgr created so an assistant can use a library skill.
+type ConnectionRecord struct {
+	Skill     string `json:"skill"`
+	Assistant string `json:"assistant"`
+	Path      string `json:"path"`
+}
+
+// ToDomain loads the record into the library rooted at root.
+func (record RegistryRecord) ToDomain(root string) *LibraryDomain {
+	skills := make(map[string]SkillRecord, len(record.Skills))
+	for name, skill := range record.Skills {
+		skills[name] = skill
+	}
+	connections := append([]ConnectionRecord{}, record.Connections...)
+	sort.Slice(connections, func(left, right int) bool {
+		if connections[left].Skill != connections[right].Skill {
+			return connections[left].Skill < connections[right].Skill
+		}
+		return connections[left].Assistant < connections[right].Assistant
+	})
+	return &LibraryDomain{root: root, skills: skills, connections: connections}
+}
+
+// ToVo turns the stored origin into its value form.
+func (record OriginRecord) ToVo() OriginVo {
+	return OriginVo{
+		Type:        OriginType(record.Type),
+		Assistant:   provider.Assistant(record.Assistant),
+		Path:        record.Path,
+		Repository:  record.Repository,
+		Reference:   record.Reference,
+		Subpath:     record.Subpath,
+		Commit:      record.Commit,
+		ContentHash: record.ContentHash,
+		SourceHash:  record.SourceHash,
+		Bundle:      record.Bundle,
+	}
+}

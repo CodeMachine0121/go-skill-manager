@@ -62,5 +62,5 @@ type iGitRepositoryProxy interface {
 
 - Inside a feature, files are named by **role**: `entity.go`, `domain.go`, `dto.go`, `usecase.go`, `cli.go`, `proxy.go`, `repository.go`.
 - When a role file grows two main types, split by type: `domain_skill.go`, `domain_link_plan.go`.
-- Mocks: `<interface file>_mock.go` (`proxy_mock.go`), type name `Mock` + implementation name (`MockGitRepositoryProxy`).
+- Mocks: `<interface file>_mock_test.go` (`proxy_mock_test.go`), type name `Mock` + implementation name (`MockGitRepositoryProxy`). The `_test.go` suffix keeps testify out of the shipped binary.
 - Infrastructure files are named after the implementation: `git_repository_proxy.go`.

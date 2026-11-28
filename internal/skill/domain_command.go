@@ -2,6 +2,8 @@ package skill
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -22,6 +24,7 @@ var (
 // CommandDomain is a slash command from an assistant bundle.
 type CommandDomain struct {
 	name     string
+	content  []byte
 	document DocumentDomain
 }
 
@@ -31,7 +34,13 @@ func NewCommandDomain(name string, content []byte) (CommandDomain, error) {
 	if err != nil {
 		return CommandDomain{}, fmt.Errorf("command %s: %w", name, err)
 	}
-	return CommandDomain{name: name, document: document}, nil
+	return CommandDomain{name: name, content: content, document: document}, nil
+}
+
+// Fingerprint identifies the command's exact content, so a skill made from it can tell when it changed.
+func (command CommandDomain) Fingerprint() string {
+	sum := sha256.Sum256(command.content)
+	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // Description returns the command's stated description, or its first line of text.

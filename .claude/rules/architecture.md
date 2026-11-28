@@ -42,7 +42,7 @@ skill-manager/
 | `domain.go` | Domain model | `XxxDomain` suffix. **All calculations, validation and state transitions live here.** Built with `NewXxxDomain(...)`, which normalises its input. No interface for it. |
 | `dto.go` | Input / output shapes | Data only. `XxxRequest` for what a command receives, `XxxDto` for what a use case returns. |
 | `repository.go` / `proxy.go` | Consumed interfaces | Declared by **the consumer** (this package). Unexported. See [naming.md](naming.md). |
-| `*_mock.go` | Mocks | `testify/mock` mocks of the interfaces above. |
+| `*_mock_test.go` | Mocks | `testify/mock` mocks of the interfaces above; test-only so they never ship in the binary. |
 | `usecase.go` | Business logic | **struct + methods**, built with `NewXxxUseCase(...)`, dependencies injected. |
 | `cli.go` | CLI entry point | `NewXxxCommand(useCase) *cobra.Command`. Parses flags into a `Request`, calls the use case, renders the DTO. No business rules. |
 | `*_test.go` | Tests | Same package. See [testing.md](testing.md). |
