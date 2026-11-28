@@ -58,7 +58,7 @@ func (step moveTreeStep) move(from, to string) error {
 	}
 	copyFolder := step.copy
 	if copyFolder == nil {
-		copyFolder = copyTree
+		copyFolder = func(from, to string) error { return copyTree(from, to, true) }
 	}
 	if err := copyFolder(from, to); err != nil {
 		_ = os.RemoveAll(to)
@@ -69,7 +69,7 @@ func (step moveTreeStep) move(from, to string) error {
 		return err
 	}
 	if err := os.RemoveAll(from); err != nil {
-		return fmt.Errorf("remove %s after copying it: %w", from, err)
+		return fmt.Errorf("a complete copy was made at %s, but %s could not be fully removed (remove what is left there by hand): %w", to, from, err)
 	}
 	return nil
 }
@@ -85,7 +85,7 @@ func (step copyTreeStep) apply() error {
 	if _, err := os.Lstat(step.to); err == nil {
 		return fmt.Errorf("%s: %w", step.to, ErrPathExists)
 	}
-	if err := copyTree(step.from, step.to); err != nil {
+	if err := copyTree(step.from, step.to, false); err != nil {
 		_ = os.RemoveAll(step.to)
 		return err
 	}
@@ -306,7 +306,9 @@ func removeAll(path string) error {
 	return nil
 }
 
-func copyTree(from, to string) error {
+// copyTree copies a folder; version-control folders are copied only when includeVersionControl is set, as a move
+// must never lose a nested repository.
+func copyTree(from, to string, includeVersionControl bool) error {
 	root, err := filepath.EvalSymlinks(from)
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", from, err)
@@ -317,7 +319,7 @@ func copyTree(from, to string) error {
 		}
 		destination := filepath.Join(to, path[len(root):])
 		switch {
-		case info.IsDir() && info.Name() == ".git":
+		case info.IsDir() && info.Name() == ".git" && !includeVersionControl:
 			return filepath.SkipDir
 		case info.IsDir():
 			return os.MkdirAll(destination, info.Mode().Perm()|0o700)

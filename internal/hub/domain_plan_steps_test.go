@@ -82,13 +82,14 @@ func TestMoveTreeStep_AcrossFilesystems(t *testing.T) {
 	require.NoError(t, moveTreeStep{from: from, to: to, rename: crossDevice}.apply())
 	assert.Equal(t, "x", readFile(t, filepath.Join(to, "SKILL.md")))
 	assert.Equal(t, "SKILL.md", linkTarget(t, filepath.Join(to, "alias")))
-	assert.False(t, exists(filepath.Join(to, ".git")))
+	assert.Equal(t, "ref", readFile(t, filepath.Join(to, ".git/HEAD")), "a move keeps version-control data")
 	assert.False(t, exists(from))
 
 	lockedParent := filepath.Join(root, "locked")
 	readOnly(t, lockedParent)
 	err := moveTreeStep{from: filepath.Join(lockedParent, "inner"), to: filepath.Join(root, "moved"), rename: crossDevice}.apply()
-	assert.ErrorContains(t, err, "after copying it")
+	assert.ErrorContains(t, err, "a complete copy was made at "+filepath.Join(root, "moved"))
+	assert.Equal(t, "y", readFile(t, filepath.Join(root, "moved", "SKILL.md")))
 
 	assert.Error(t, moveTreeStep{from: filepath.Join(root, "missing"), to: filepath.Join(root, "x"), rename: crossDevice}.apply())
 	assert.False(t, exists(filepath.Join(root, "x")))
@@ -138,7 +139,7 @@ func TestCopyTree_UnreadableFolder(t *testing.T) {
 	require.NoError(t, os.Chmod(filepath.Join(root, "from", "locked"), 0o000))
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "from", "locked"), 0o755) })
 
-	assert.Error(t, copyTree(filepath.Join(root, "from"), filepath.Join(root, "to")))
+	assert.Error(t, copyTree(filepath.Join(root, "from"), filepath.Join(root, "to"), false))
 }
 
 func TestWriteFileStep(t *testing.T) {
@@ -274,4 +275,13 @@ func TestWriteFileStep_UndoOfAReplacedLinkFails(t *testing.T) {
 func linkTargetOrEmpty(path string) string {
 	target, _ := os.Readlink(path)
 	return target
+}
+
+func TestCopyTreeStep_LeavesVersionControlDataBehind(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"from/SKILL.md": "x", "from/.git/HEAD": "ref"})
+
+	require.NoError(t, copyTreeStep{from: filepath.Join(root, "from"), to: filepath.Join(root, "to")}.apply())
+
+	assert.False(t, exists(filepath.Join(root, "to/.git")))
 }
