@@ -79,6 +79,21 @@ func (catalog CatalogDomain) IsBundleInstalled(path string) bool {
 	return false
 }
 
+// PointsInto reports whether presence resolves to a folder inside root (for example a connection to the skill
+// library), comparing both the literal and the resolved form of root. Only references have a target.
+func (catalog CatalogDomain) PointsInto(presence PresenceVo, root string) bool {
+	roots := []string{filepath.Clean(root)}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		roots = append(roots, resolved)
+	}
+	for _, candidate := range roots {
+		if strings.HasPrefix(presence.Target, candidate+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
 // Scan lists every skill each assistant can currently see, from its skill directories and its installed bundles.
 func (catalog CatalogDomain) Scan() ([]PresenceVo, error) {
 	presences := []PresenceVo{}

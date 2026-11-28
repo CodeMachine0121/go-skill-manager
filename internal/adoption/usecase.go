@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/CodeMachine0121/skill-manager/internal/hub"
 	"github.com/CodeMachine0121/skill-manager/internal/provider"
@@ -45,7 +44,7 @@ func (useCase *AdoptionUseCase) Resolve(ctx context.Context, request ResolveRequ
 	candidates := []CandidateDto{}
 	seen := map[string]bool{}
 	for _, presence := range presences {
-		if presence.Form == provider.FormBroken || isInside(presence.Target, snapshot.Root) || held[presence.Name] {
+		if presence.Form == provider.FormBroken || useCase.catalog.PointsInto(presence, snapshot.Root) || held[presence.Name] {
 			continue
 		}
 		if request.Name != "" && (presence.Name != request.Name || (request.From != "" && presence.Assistant != request.From)) {
@@ -108,15 +107,4 @@ func (useCase *AdoptionUseCase) resolveFolder(path string) (ResolutionDto, error
 		})
 	}
 	return resolution, nil
-}
-
-func isInside(path, root string) bool {
-	if path == "" {
-		return false
-	}
-	resolvedRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		resolvedRoot = root
-	}
-	return strings.HasPrefix(path, resolvedRoot+string(filepath.Separator)) || strings.HasPrefix(path, root+string(filepath.Separator))
 }

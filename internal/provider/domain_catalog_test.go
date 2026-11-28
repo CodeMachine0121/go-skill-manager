@@ -107,3 +107,19 @@ func TestCatalogDomain_ScanFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestCatalogDomain_PointsInto(t *testing.T) {
+	home := t.TempDir()
+	library := filepath.Join(home, ".skills")
+	writeTree(t, library, map[string]string{"clarify/SKILL.md": "x"})
+	resolvedLibrary, err := filepath.EvalSymlinks(library)
+	require.NoError(t, err)
+	catalog := NewCatalogDomain(home, nil)
+
+	assert.True(t, catalog.PointsInto(PresenceVo{Form: FormReference, Target: filepath.Join(resolvedLibrary, "clarify")}, library))
+	assert.True(t, catalog.PointsInto(PresenceVo{Form: FormReference, Target: filepath.Join(library, "clarify")}, library))
+	assert.False(t, catalog.PointsInto(PresenceVo{Form: FormReference, Target: filepath.Join(home, "work", "clarify")}, library))
+	assert.False(t, catalog.PointsInto(PresenceVo{Form: FormReference, Target: library + "-other/x"}, library))
+	assert.False(t, catalog.PointsInto(PresenceVo{Form: FormStandalone, Path: filepath.Join(library, "clarify")}, library))
+	assert.False(t, catalog.PointsInto(PresenceVo{Form: FormReference, Target: "/elsewhere/x"}, filepath.Join(home, "missing-library")))
+}
