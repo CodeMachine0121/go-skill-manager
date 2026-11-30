@@ -107,4 +107,6 @@ type RefreshItemDto struct {
 // RefreshReportDto is the outcome of a refresh.
 type RefreshReportDto struct {
 	Items []RefreshItemDto
+	// Notices tell how marketplaces changed their plugins: moved to another place, or fixed to another version.
+	Notices []string
 }

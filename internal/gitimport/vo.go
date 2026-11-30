@@ -115,10 +115,14 @@ func (place BundlePlaceVo) CacheKey() string {
 	return key
 }
 
-// Describe says where the plugin lives, for people: "bob/tdd", "bob/tdd (plugins/docs)", "bob/tdd @ v1.2".
+// Describe says where the plugin lives, for people: "bob/tdd", "bob/tdd (plugins/docs)", "bob/tdd @ v1.2",
+// "plugins/a in this repository".
 func (place BundlePlaceVo) Describe() string {
+	if place.Local() && place.Subpath == "" {
+		return "this repository"
+	}
 	if place.Local() {
-		return "in this repository"
+		return place.Subpath + " in this repository"
 	}
 	description := place.Reference().DisplayName()
 	if place.Subpath != "" {
@@ -170,6 +174,8 @@ const (
 	StatusConflict        RefreshStatus = "conflict"
 	StatusMissingUpstream RefreshStatus = "missing-upstream"
 	StatusUnreachable     RefreshStatus = "unreachable"
+	// StatusNotListed means the skill's plugin is no longer in its marketplace; the library copy is kept.
+	StatusNotListed RefreshStatus = "not-listed"
 )
 
 // EditPolicy decides what a refresh does with a skill the developer edited in the library.

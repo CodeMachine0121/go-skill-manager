@@ -2,11 +2,13 @@ package gitimport
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
 
@@ -131,4 +133,58 @@ func (useCase *GitImportUseCase) download(ctx context.Context, place BundlePlace
 		return downloadVo{}, fmt.Sprintf("%s: %v", place.Subpath, ErrSubpathNotFound)
 	}
 	return download, ""
+}
+
+// refreshMarketplace refreshes the skills that came through one marketplace. The marketplace is read first: a
+// plugin no longer listed keeps its skills, a plugin that moved or was fixed to another version is followed (and
+// a notice says so), and then each skill is refreshed like any repository skill from where its plugin lives now.
+func (useCase *GitImportUseCase) refreshMarketplace(ctx context.Context, skills []hub.LibrarySkillDto, request RefreshRequest, report *RefreshReportDto) error {
+	origin := skills[0].Origin
+	// The marketplace address was recorded from a parsed reference, so it always parses again.
+	self, _ := NewReferenceVo(origin.Marketplace)
+	self.URL, self.Ref = origin.Marketplace, origin.MarketplaceReference
+	own := downloadVo{directory: filepath.Join(useCase.cacheRoot, self.CacheKey())}
+	commit, cloneErr := useCase.clone(ctx, self.URL, self.Ref, own.directory)
+	if cloneErr != nil {
+		for _, librarySkill := range skills {
+			report.Items = append(report.Items, RefreshItemDto{Skill: librarySkill.Name, Status: StatusUnreachable, Message: fmt.Sprintf("%s: %v", librarySkill.Name, cloneErr)})
+		}
+		return nil
+	}
+	own.commit = commit
+	marketplace, _ := skill.NewSourceTreeDomain(own.directory).Marketplace()
+	domain := NewMarketplaceDomain(marketplace, self, own.directory)
+	downloads := map[string]downloadVo{}
+	noticed := map[string]bool{}
+	for _, librarySkill := range skills {
+		change := domain.Compare(librarySkill.Origin)
+		bundle := librarySkill.Origin.Bundle
+		if change.Kind == PlaceNotListed {
+			report.Items = append(report.Items, RefreshItemDto{Skill: librarySkill.Name, Status: StatusNotListed,
+				Message: fmt.Sprintf("%s kept: %s is no longer listed in the catalogue", librarySkill.Name, bundle)})
+			continue
+		}
+		if !noticed[bundle] {
+			noticed[bundle] = true
+			switch change.Kind {
+			case PlaceMoved:
+				report.Notices = append(report.Notices, fmt.Sprintf("%s moved to %s", bundle, change.After.Describe()))
+			case PlaceRepinned:
+				report.Notices = append(report.Notices, fmt.Sprintf("%s now follows %s instead of %s", bundle, change.After.Version(), change.Before.Version()))
+			}
+		}
+		download, problem := useCase.download(ctx, change.After, own, downloads)
+		var downloadErr error
+		if problem != "" {
+			downloadErr = errors.New(problem)
+		}
+		followed := librarySkill
+		followed.Origin = domain.Follow(librarySkill.Origin, change)
+		item, err := useCase.refreshSkill(ctx, followed, download.directory, download.commit, downloadErr, request)
+		if err != nil {
+			return err
+		}
+		report.Items = append(report.Items, item)
+	}
+	return nil
 }

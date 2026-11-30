@@ -108,8 +108,10 @@ func TestBundlePlaceVo(t *testing.T) {
 			expectedKey: "bob__tdd@0123456789abcdef0123456789abcdef01234567", expectedDescribe: "bob/tdd @ 0123456", expectedVersion: "0123456"},
 		{name: "an address this tool cannot parse", place: NewBundlePlaceVo("ftp://host/x/tool.git", "", ""),
 			expectedKey: "repository__tool", expectedDescribe: "repository/tool", expectedVersion: "the latest version"},
+		{name: "the marketplace itself", place: BundlePlaceVo{Folder: "/cache/m", URL: "https://github.com/a/m.git"},
+			expectedKey: "a__m", expectedDescribe: "this repository", expectedVersion: "the latest version"},
 		{name: "a folder of the marketplace", place: BundlePlaceVo{Folder: "/cache/m/plugins/a", URL: "https://github.com/a/m.git", Subpath: "plugins/a"},
-			expectedKey: "a__m", expectedDescribe: "in this repository", expectedVersion: "the latest version"},
+			expectedKey: "a__m", expectedDescribe: "plugins/a in this repository", expectedVersion: "the latest version"},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
