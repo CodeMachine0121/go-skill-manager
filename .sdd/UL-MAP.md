@@ -22,6 +22,8 @@
 | Assistant bundle | plugin | plugin | A package for an assistant that may contain skills, slash commands, hooks, tool-server settings and helper agents. Only skills and slash commands are taken. | Confirmed |
 | Bundle catalogue | marketplace (`marketplace.json`) | marketplace | A list of assistant bundles kept in a repository. Each listed bundle may live in that repository or in another one (any repository, or one folder of it, optionally fixed to a version). The developer chooses bundles first, then skills. A catalogue listed inside another catalogue is not followed. | Confirmed |
 | Bundle place | plugin source | from | Where a catalogue says a bundle lives: inside the catalogue's repository, or in another repository. A place that is not a repository is listed as not supported. | Confirmed |
+| Update source | refresh group (plugin or repository) | plugin / `owner/repo` | What the developer updates on the screen: a plugin listed by a bundle catalogue, or any other repository skills were imported from. Holds every library skill that came from it, including skills made from its slash commands. | Confirmed |
+| Update check | background refresh preview | update available / up to date / checking / unreachable / no longer listed | Done in the background when the screen opens or reloads; changes nothing, only tells what an update would do. | Confirmed |
 | Slash command | command | slash command | A typed shortcut inside a bundle. Turned into a generated skill named `<bundle>--<command>`. | Confirmed |
 | Skill name | `name` | name | Lowercase letters, digits and hyphens; must match the skill's folder name; unique in the library. | Confirmed |
 | Skill origin | origin | from | Where a skill came from: an assistant, a folder on the computer, a GitHub repository, or a slash command. Needed to return or refresh it. | Confirmed |
@@ -41,6 +43,7 @@
 | Take away from an assistant | unlink (`skillmgr unlink`) | Developer chooses assistants | Assistant can no longer use it; library keeps it | |
 | Remove from library | remove (`skillmgr remove [--restore]`) | Developer removes a skill | All connections removed; owned skill deleted or returned to its origin | Linked skill's project is untouched |
 | Refresh | update (`skillmgr update`) | Developer refreshes GitHub skills | Library copy matches the repository unless the developer edited it | Developer's edits are kept by default; skills from a bundle catalogue follow the catalogue as it is now |
+| Update from the screen | `U` on the interactive screen | Developer presses U, ticks update sources, confirms | Chosen sources' skills match their repositories; edited skills kept unless ticked | Preview first; newer sources start ticked |
 | Repair | sync (`skillmgr sync`) | Developer asks to repair | Generated skills rebuilt, broken tool-made connections removed | |
 | Show overview | `skillmgr ls`, TUI | Developer asks | Nothing changes | |
 
