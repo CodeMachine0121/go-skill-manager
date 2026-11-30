@@ -21,6 +21,42 @@ type ImportableDto struct {
 	// Bundle is set for slash commands.
 	Bundle  string
 	Command bool
+	// Source is set when the item comes from a marketplace plugin: where that plugin was downloaded from.
+	Source ImportableSourceVo
+}
+
+// ImportableSourceVo is the repository a marketplace plugin's item was read from. RelativePath is inside it.
+type ImportableSourceVo struct {
+	Bundle     string
+	Repository string
+	Ref        string
+	Commit     string
+	// BundlePath is the plugin's folder inside the repository.
+	BundlePath string
+}
+
+// BundleChoiceDto is one plugin a marketplace lists.
+type BundleChoiceDto struct {
+	Name        string
+	Description string
+	// Place says where the plugin lives, for people.
+	Place     string
+	Supported bool
+	// Reason says why an unsupported plugin cannot be chosen.
+	Reason string
+}
+
+// BundleProblemDto is a chosen plugin that offers nothing, and why.
+type BundleProblemDto struct {
+	Bundle string
+	Reason string
+}
+
+// BundleChoiceRequest downloads the chosen plugins of a fetched marketplace.
+type BundleChoiceRequest struct {
+	Preview ImportPreviewDto
+	// Bundles names the plugins; empty takes every plugin that can be imported.
+	Bundles []string
 }
 
 // ImportPreviewDto is what a downloaded repository offers.
@@ -33,6 +69,13 @@ type ImportPreviewDto struct {
 	Skills     []ImportableDto
 	Commands   []ImportableDto
 	Excluded   []string
+	// Root is the downloaded folder the preview describes.
+	Root string
+	// Bundles is a marketplace's plugin list; Skills and Commands stay empty until plugins are chosen.
+	Bundles []BundleChoiceDto
+	// Unreachable lists chosen plugins that could not be downloaded; Notices chosen plugins that offer nothing.
+	Unreachable []BundleProblemDto
+	Notices     []BundleProblemDto
 }
 
 // ImportRequest imports chosen skills and slash commands from a fetched repository.

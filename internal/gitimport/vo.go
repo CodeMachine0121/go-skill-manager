@@ -11,6 +11,7 @@ var (
 	shorthandPattern = regexp.MustCompile(`^([\w.-]+)/([\w.-]+)$`)
 	webPattern       = regexp.MustCompile(`^(https?)://([^/]+)/([^/]+)/([^/]+?)(?:\.git)?(?:/tree/([^/]+)(?:/(.+?))?)?/?$`)
 	sshPattern       = regexp.MustCompile(`^git@([^:]+):([^/]+)/([^/]+?)(?:\.git)?$`)
+	commitPattern    = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 // ReferenceVo is a parsed repository reference.
@@ -53,6 +54,109 @@ func (reference ReferenceVo) DisplayName() string {
 // CacheKey names the repository's download folder.
 func (reference ReferenceVo) CacheKey() string {
 	return reference.Owner + "__" + reference.Repository
+}
+
+// SameRepository tells whether both references name one repository, however the address is written.
+func (reference ReferenceVo) SameRepository(other ReferenceVo) bool {
+	return reference.location() == other.location()
+}
+
+// location is the address without scheme, user, trailing ".git" or letter case: "github.com/owner/repo".
+func (reference ReferenceVo) location() string {
+	location := strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(reference.URL, "/"), ".git"))
+	if index := strings.Index(location, "://"); index >= 0 {
+		location = location[index+3:]
+	} else if strings.HasPrefix(location, "git@") {
+		location = strings.Replace(strings.TrimPrefix(location, "git@"), ":", "/", 1)
+	}
+	if index := strings.Index(location, "@"); index >= 0 && index < strings.Index(location+"/", "/") {
+		location = location[index+1:]
+	}
+	return location
+}
+
+// BundlePlaceVo is where a chosen marketplace plugin is read from: a folder of the marketplace's own download,
+// or a repository (one folder of it, at a ref) downloaded on its own.
+type BundlePlaceVo struct {
+	// Folder is set for a plugin inside the marketplace's download; URL, Ref and Subpath then name that download.
+	Folder  string
+	URL     string
+	Ref     string
+	Subpath string
+}
+
+// NewBundlePlaceVo is the place of a repository plugin.
+func NewBundlePlaceVo(url, ref, subpath string) BundlePlaceVo {
+	return BundlePlaceVo{URL: url, Ref: ref, Subpath: subpath}
+}
+
+// Local tells whether the plugin is inside the marketplace's own download.
+func (place BundlePlaceVo) Local() bool {
+	return place.Folder != ""
+}
+
+// Reference is the place's repository as a parsed reference; an address this tool cannot parse is named after
+// its last path element.
+func (place BundlePlaceVo) Reference() ReferenceVo {
+	reference, err := NewReferenceVo(place.URL)
+	if err != nil {
+		reference = ReferenceVo{URL: place.URL, Owner: "repository", Repository: strings.TrimSuffix(path.Base(place.URL), ".git")}
+	}
+	reference.Ref = place.Ref
+	return reference
+}
+
+// CacheKey names the place's download folder; a ref gets its own folder so two pins never share one.
+func (place BundlePlaceVo) CacheKey() string {
+	key := place.Reference().CacheKey()
+	if place.Ref != "" {
+		key += "@" + strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(place.Ref)
+	}
+	return key
+}
+
+// Describe says where the plugin lives, for people: "bob/tdd", "bob/tdd (plugins/docs)", "bob/tdd @ v1.2".
+func (place BundlePlaceVo) Describe() string {
+	if place.Local() {
+		return "in this repository"
+	}
+	description := place.Reference().DisplayName()
+	if place.Subpath != "" {
+		description += " (" + place.Subpath + ")"
+	}
+	if place.Ref != "" {
+		description += " @ " + place.Version()
+	}
+	return description
+}
+
+// Version is the ref people see: a commit abbreviated, a branch or tag as is, "the latest version" when empty.
+func (place BundlePlaceVo) Version() string {
+	switch {
+	case place.Ref == "":
+		return "the latest version"
+	case commitPattern.MatchString(place.Ref):
+		return ShortCommit(place.Ref)
+	}
+	return place.Ref
+}
+
+// PlaceChangeKind is how a marketplace changed a plugin's place since a skill was imported from it.
+type PlaceChangeKind string
+
+// Place changes.
+const (
+	PlaceSame      PlaceChangeKind = "same"
+	PlaceMoved     PlaceChangeKind = "moved"
+	PlaceRepinned  PlaceChangeKind = "repinned"
+	PlaceNotListed PlaceChangeKind = "not listed"
+)
+
+// PlaceChangeVo is a plugin's place when a skill was imported (Before) and in the marketplace now (After).
+type PlaceChangeVo struct {
+	Kind   PlaceChangeKind
+	Before BundlePlaceVo
+	After  BundlePlaceVo
 }
 
 // RefreshStatus is what a refresh did to one skill.

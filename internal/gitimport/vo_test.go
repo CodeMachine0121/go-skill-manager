@@ -70,3 +70,52 @@ func TestReferenceVo_Names(t *testing.T) {
 	assert.Equal(t, "vercel-labs/agent-skills", reference.DisplayName())
 	assert.Equal(t, "vercel-labs__agent-skills", reference.CacheKey())
 }
+
+func TestReferenceVo_SameRepository(t *testing.T) {
+	tests := []struct {
+		name     string
+		left     string
+		right    string
+		expected bool
+	}{
+		{name: "web address and ssh address", left: "https://github.com/owner/repo.git", right: "git@github.com:owner/repo.git", expected: true},
+		{name: "letter case and trailing .git", left: "https://github.com/Owner/Repo", right: "https://github.com/owner/repo.git", expected: true},
+		{name: "a user in the address", left: "https://user@github.com/owner/repo.git", right: "https://github.com/owner/repo", expected: true},
+		{name: "another scheme", left: "http://github.com/owner/repo", right: "https://github.com/owner/repo", expected: true},
+		{name: "another repository", left: "https://github.com/owner/repo", right: "https://github.com/owner/other", expected: false},
+		{name: "another host", left: "https://github.com/owner/repo", right: "https://gitlab.com/owner/repo", expected: false},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			assert.Equal(t, testCase.expected, ReferenceVo{URL: testCase.left}.SameRepository(ReferenceVo{URL: testCase.right}))
+		})
+	}
+}
+
+func TestBundlePlaceVo(t *testing.T) {
+	tests := []struct {
+		name             string
+		place            BundlePlaceVo
+		expectedKey      string
+		expectedDescribe string
+		expectedVersion  string
+	}{
+		{name: "a repository", place: NewBundlePlaceVo("https://github.com/bob/tdd.git", "", ""),
+			expectedKey: "bob__tdd", expectedDescribe: "bob/tdd", expectedVersion: "the latest version"},
+		{name: "a folder at a tag", place: NewBundlePlaceVo("https://github.com/bob/tdd.git", "release/v1", "plugins/tdd"),
+			expectedKey: "bob__tdd@release_v1", expectedDescribe: "bob/tdd (plugins/tdd) @ release/v1", expectedVersion: "release/v1"},
+		{name: "a commit", place: NewBundlePlaceVo("https://github.com/bob/tdd.git", "0123456789abcdef0123456789abcdef01234567", ""),
+			expectedKey: "bob__tdd@0123456789abcdef0123456789abcdef01234567", expectedDescribe: "bob/tdd @ 0123456", expectedVersion: "0123456"},
+		{name: "an address this tool cannot parse", place: NewBundlePlaceVo("ftp://host/x/tool.git", "", ""),
+			expectedKey: "repository__tool", expectedDescribe: "repository/tool", expectedVersion: "the latest version"},
+		{name: "a folder of the marketplace", place: BundlePlaceVo{Folder: "/cache/m/plugins/a", URL: "https://github.com/a/m.git", Subpath: "plugins/a"},
+			expectedKey: "a__m", expectedDescribe: "in this repository", expectedVersion: "the latest version"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			assert.Equal(t, testCase.expectedKey, testCase.place.CacheKey())
+			assert.Equal(t, testCase.expectedDescribe, testCase.place.Describe())
+			assert.Equal(t, testCase.expectedVersion, testCase.place.Version())
+		})
+	}
+}
