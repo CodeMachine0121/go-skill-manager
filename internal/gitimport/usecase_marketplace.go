@@ -52,15 +52,9 @@ func (useCase *GitImportUseCase) ChooseBundles(ctx context.Context, request Bund
 			return ImportPreviewDto{}, err
 		}
 		source := ImportableSourceVo{Bundle: name, Repository: place.URL, Ref: place.Ref, Commit: download.commit, BundlePath: place.Subpath}
-		for _, found := range inspection.Skills {
-			relative, _ := filepath.Rel(download.directory, found.Path)
-			preview.Skills = append(preview.Skills, ImportableDto{Name: skill.NewFolderDomain(found.Path).Name(), Path: found.Path,
-				RelativePath: filepath.ToSlash(relative), Source: source})
-		}
-		for _, command := range inspection.Commands {
-			preview.Commands = append(preview.Commands, ImportableDto{Name: command.Command.GeneratedName(name), Path: command.Path,
-				Bundle: name, Command: true, Source: source})
-		}
+		skills, commands := download.Offered(inspection, source)
+		preview.Skills = append(preview.Skills, skills...)
+		preview.Commands = append(preview.Commands, commands...)
 		for _, label := range inspection.Excluded {
 			if !excluded[label] {
 				excluded[label] = true
@@ -107,6 +101,23 @@ type downloadVo struct {
 	directory string
 	commit    string
 	problem   string
+}
+
+// Offered is what an inspection of this download offers for importing: its skills, with their folder inside the
+// download, and its slash commands. source is set when the download is a marketplace plugin.
+func (download downloadVo) Offered(inspection skill.SourceInspectionVo, source ImportableSourceVo) ([]ImportableDto, []ImportableDto) {
+	skills := []ImportableDto{}
+	for _, found := range inspection.Skills {
+		relative, _ := filepath.Rel(download.directory, found.Path)
+		skills = append(skills, ImportableDto{Name: skill.NewFolderDomain(found.Path).Name(), Path: found.Path,
+			RelativePath: filepath.ToSlash(relative), Source: source})
+	}
+	commands := []ImportableDto{}
+	for _, command := range inspection.Commands {
+		commands = append(commands, ImportableDto{Name: command.Command.GeneratedName(command.Bundle), Path: command.Path,
+			Bundle: command.Bundle, Command: true, Source: source})
+	}
+	return skills, commands
 }
 
 // download makes a plugin's repository available, once per place; a plugin inside the marketplace is read from

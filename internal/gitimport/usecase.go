@@ -67,15 +67,7 @@ func (useCase *GitImportUseCase) Fetch(ctx context.Context, request FetchRequest
 		Repository: reference.DisplayName(), URL: reference.URL, Ref: reference.Ref, Commit: commit, Root: root,
 		Kind: inspection.Kind, Excluded: inspection.Excluded,
 	}
-	for _, found := range inspection.Skills {
-		relative, _ := filepath.Rel(directory, found.Path)
-		preview.Skills = append(preview.Skills, ImportableDto{Name: skill.NewFolderDomain(found.Path).Name(), Path: found.Path, RelativePath: filepath.ToSlash(relative)})
-	}
-	for _, command := range inspection.Commands {
-		preview.Commands = append(preview.Commands, ImportableDto{
-			Name: command.Command.GeneratedName(command.Bundle), Path: command.Path, Bundle: command.Bundle, Command: true,
-		})
-	}
+	preview.Skills, preview.Commands = downloadVo{directory: directory, commit: commit}.Offered(inspection, ImportableSourceVo{})
 	return preview, nil
 }
 
