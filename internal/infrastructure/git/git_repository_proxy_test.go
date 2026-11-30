@@ -130,3 +130,43 @@ func TestFirstLine(t *testing.T) {
 	assert.Equal(t, "fatal: no", firstLine("\n  \nfatal: no\nmore", "fallback"))
 	assert.Equal(t, "fallback", firstLine(" \n", "fallback"))
 }
+
+func TestGitRepositoryProxy_CloneAtACommit(t *testing.T) {
+	url, first := newRepository(t)
+	work := url[len("file://"):]
+	require.NoError(t, os.WriteFile(filepath.Join(work, "skills", "react", "SKILL.md"), []byte("second\n"), 0o644))
+	runGit(t, work, "commit", "--quiet", "-am", "second")
+	destination := filepath.Join(t.TempDir(), "clone")
+
+	cloned, err := NewGitRepositoryProxy("git").Clone(context.Background(), url, first, destination)
+
+	require.NoError(t, err)
+	assert.Equal(t, first, cloned)
+	content, err := os.ReadFile(filepath.Join(destination, "skills", "react", "SKILL.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "---\nname: react\ndescription: React\n---\n", string(content))
+}
+
+func TestGitRepositoryProxy_CloneAtACommitFailures(t *testing.T) {
+	url, _ := newRepository(t)
+	tests := []struct {
+		name        string
+		url         string
+		destination func(t *testing.T) string
+	}{
+		{name: "a repository that does not exist", url: "file:///nowhere/at/all.git", destination: func(t *testing.T) string { return filepath.Join(t.TempDir(), "clone") }},
+		{name: "a commit the repository does not have", url: url, destination: func(t *testing.T) string { return filepath.Join(t.TempDir(), "clone") }},
+		{name: "a destination that cannot be created", url: url, destination: func(t *testing.T) string {
+			file := filepath.Join(t.TempDir(), "file")
+			require.NoError(t, os.WriteFile(file, []byte("x"), 0o644))
+			return filepath.Join(file, "clone")
+		}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := NewGitRepositoryProxy("git").Clone(context.Background(), testCase.url, "0123456789abcdef0123456789abcdef01234567", testCase.destination(t))
+
+			assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreachable)
+		})
+	}
+}

@@ -7,10 +7,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 
 	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
 )
+
+// commitPattern recognises a full commit hash given as the ref to check out.
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // GitRepositoryProxy runs the git executable.
 type GitRepositoryProxy struct {
@@ -25,6 +29,9 @@ func NewGitRepositoryProxy(executable string) *GitRepositoryProxy {
 // Clone makes a shallow clone of url at ref into destination and returns the checked-out commit. Git never asks
 // for credentials: HTTPS prompts are off and SSH runs in batch mode unless GIT_SSH_COMMAND is already set.
 func (proxy *GitRepositoryProxy) Clone(ctx context.Context, url, ref, destination string) (string, error) {
+	if commitPattern.MatchString(ref) {
+		return proxy.cloneCommit(ctx, url, ref, destination)
+	}
 	arguments := []string{"clone", "--quiet", "--depth", "1"}
 	if ref != "" {
 		arguments = append(arguments, "--branch", ref)
@@ -36,6 +43,23 @@ func (proxy *GitRepositoryProxy) Clone(ctx context.Context, url, ref, destinatio
 	commit, reason, err := proxy.run(ctx, "-C", destination, "rev-parse", "HEAD")
 	if err != nil {
 		return "", fmt.Errorf("%w: %s (git could not read the commit: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
+	}
+	return commit, nil
+}
+
+// cloneCommit checks out one commit: a shallow fetch of that commit when the server allows it, otherwise the
+// whole history.
+func (proxy *GitRepositoryProxy) cloneCommit(ctx context.Context, url, commit, destination string) (string, error) {
+	if _, reason, err := proxy.run(ctx, "init", "--quiet", destination); err != nil {
+		return "", fmt.Errorf("%w: %s (git: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
+	}
+	if _, _, err := proxy.run(ctx, "-C", destination, "fetch", "--quiet", "--depth", "1", "--", url, commit); err != nil {
+		if _, reason, err := proxy.run(ctx, "-C", destination, "fetch", "--quiet", "--", url); err != nil {
+			return "", fmt.Errorf("%w: %s (git: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
+		}
+	}
+	if _, reason, err := proxy.run(ctx, "-C", destination, "checkout", "--quiet", commit); err != nil {
+		return "", fmt.Errorf("%w: %s (git could not check out %s: %s)", gitimport.ErrRepositoryUnreachable, url, commit, reason)
 	}
 	return commit, nil
 }
