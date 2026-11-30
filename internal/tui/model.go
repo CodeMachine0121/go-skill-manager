@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/CodeMachine0121/go-skill-manager/internal/adoption"
+	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
 	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
@@ -44,7 +45,13 @@ type Model struct {
 	spinner spinner.Model
 	dialog  dialogModel
 	wizard  importModel
+	updater updateModel
 	help    bool
+	// sources are the library's update sources; checks holds each one's background update check, and checking
+	// names the source being checked now.
+	sources  []gitimport.UpdateSourceDto
+	checks   map[string]gitimport.SourceCheckDto
+	checking string
 }
 
 // NewModel builds the screen.
@@ -73,7 +80,7 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		model.wizard.input.Width = model.cardWidth() - 8
 		return model.follow(), nil
 	case spinner.TickMsg:
-		if model.busy == "" && model.wizard.waiting == "" {
+		if model.busy == "" && model.wizard.waiting == "" && model.updater.waiting == "" {
 			return model, nil
 		}
 		var command tea.Cmd
@@ -89,7 +96,10 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		model.loaded = true
 		model.column = min(model.column, max(len(model.overview.Assistants)-1, 0))
 		model.cursor = min(model.cursor, max(len(model.rows())-1, 0))
-		return model.follow(), nil
+		if model.dependencies.GitImport == nil {
+			return model.follow(), nil
+		}
+		return model.follow(), model.listSources
 	case actionMsg:
 		model.busy = ""
 		model.status = message.status
@@ -106,6 +116,15 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		apply := message.apply
 		model.dialog.confirm = func(current Model, _ int) (Model, tea.Cmd) { return current.start("Working…", current.run(apply)) }
 		return model, nil
+	case sourcesMsg:
+		return model.receiveSources(message)
+	case sourceCheckedMsg:
+		return model.receiveCheck(message)
+	case updatePreviewMsg:
+		model.updater = model.updater.receive(message)
+		return model, nil
+	case updatedMsg:
+		return model.receiveUpdate(message)
 	case fetchedMsg, bundlesChosenMsg, importPlannedMsg:
 		model.wizard = model.wizard.receive(message, model.overview.Library)
 		return model, nil
@@ -128,6 +147,8 @@ func (model Model) press(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model.answerDialog(key)
 	case model.wizard.open:
 		return model.driveWizard(key)
+	case model.updater.open:
+		return model.driveUpdater(key)
 	case model.filtering:
 		return model.typeFilter(key)
 	}
@@ -169,7 +190,10 @@ func (model Model) browse(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		model.help = true
 	case "r":
+		model.checks = nil
 		return model.start("Refreshing…", model.load)
+	case "U":
+		return model.openUpdates()
 	case "g":
 		model.wizard = newImportModel(model.overview.Assistants, model.cardWidth())
 		return model, model.wizard.input.Focus()
