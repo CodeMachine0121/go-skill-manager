@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
 
 var (
@@ -183,6 +184,67 @@ func NewUpdateSourceVo(librarySkill hub.LibrarySkillDto) (UpdateSourceVo, bool) 
 	}
 	key := "repository " + origin.Repository + "#" + origin.Reference
 	return UpdateSourceVo{Key: key, Name: name, Folder: reference.Repository, PluginSource: key + "#" + origin.BundlePath}, true
+}
+
+// PluginIdentityVo is the plugin a library skill belongs to.
+type PluginIdentityVo struct {
+	// Key identifies the plugin by where it came from; skills with the same key belong to one plugin.
+	Key string
+	// Name is the plugin folder's name, or for a skill held alone the plugin's own name.
+	Name string
+	// From says where the plugin came from, for people.
+	From string
+	// UpdateSource is the update source that updates the plugin; empty when it cannot be updated from a repository,
+	// and NotUpdatableReason then says why.
+	UpdateSource       string
+	NotUpdatableReason string
+}
+
+// NewPluginIdentityVo is the one rule deciding which plugin a library skill belongs to. A skill imported from a
+// repository belongs to its marketplace plugin, or to the repository; a skill taken in from a plugin an assistant
+// installed belongs to that plugin; a linked skill, or a skill made from a slash command, belongs to the plugin
+// whose folder holds it. A skill kept in a plugin folder takes the folder's name. Skills from an assistant or a
+// folder that is no plugin belong to no plugin.
+func NewPluginIdentityVo(librarySkill hub.LibrarySkillDto) (PluginIdentityVo, bool) {
+	origin := librarySkill.Origin
+	if source, imported := NewUpdateSourceVo(librarySkill); imported {
+		from := source.From
+		if from == "" {
+			from = source.Name
+		}
+		name := source.Folder
+		if librarySkill.Plugin != "" {
+			name = librarySkill.Plugin
+		}
+		return PluginIdentityVo{Key: source.PluginSource, Name: name, From: from, UpdateSource: source.Key}, true
+	}
+	if origin.Type == hub.OriginBundle {
+		name := librarySkill.Plugin
+		if bundle, found := skill.NewFolderDomain(origin.Path).EnclosingBundle(); name == "" && found {
+			name = bundle.Name
+		}
+		if name == "" {
+			return PluginIdentityVo{}, false
+		}
+		return PluginIdentityVo{Key: "installed " + string(origin.Assistant) + " " + name, Name: name,
+			From:               "installed in " + origin.Assistant.DisplayName(),
+			NotUpdatableReason: name + " came from a plugin an assistant installed; update it in that assistant"}, true
+	}
+	var folder string
+	switch {
+	case librarySkill.Kind == hub.KindLinked:
+		folder = librarySkill.Target
+	case librarySkill.Kind == hub.KindGenerated && origin.Type == hub.OriginCommand:
+		folder = origin.Path
+	default:
+		return PluginIdentityVo{}, false
+	}
+	bundle, found := skill.NewFolderDomain(folder).EnclosingBundle()
+	if !found {
+		return PluginIdentityVo{}, false
+	}
+	return PluginIdentityVo{Key: "folder " + bundle.Root, Name: bundle.Name, From: bundle.Root,
+		NotUpdatableReason: bundle.Name + " is kept in " + bundle.Root + "; update it there"}, true
 }
 
 // PlaceChangeKind is how a marketplace changed a plugin's place since a skill was imported from it.
