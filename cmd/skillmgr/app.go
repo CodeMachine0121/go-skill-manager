@@ -89,7 +89,7 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	output := terminal.NewHomeAbbreviatingWriter(request.Output, request.HomeDirectory)
 	prompter := terminal.NewPrompter(request.Context, request.Input, output, request.Interactive)
 	screen := tui.Dependencies{
-		Inventory: inventoryUseCase, Library: libraryUseCase, Adoption: adoptionUseCase, GitImport: gitImportUseCase,
+		Inventory: inventoryUseCase, Library: libraryUseCase, Adoption: adoptionUseCase, GitImport: gitImportUseCase, Plugins: pluginsUseCase,
 		HomeDirectory: request.HomeDirectory, LibraryDirectory: library,
 	}
 
