@@ -24,15 +24,20 @@ const (
 	noteWidth = 32
 )
 
-var stepNames = []string{"Repository", "Skills", "Assistants", "Review"}
+var stepNames = []string{"Repository", "Plugins", "Skills", "Assistants", "Review"}
 
 // importModel is the import card: name a repository, choose its skills, choose assistants, review, import.
 type importModel struct {
-	open       bool
-	step       importStep
-	input      textinput.Model
-	preview    gitimport.ImportPreviewDto
-	items      []importItemVo
+	open    bool
+	step    importStep
+	input   textinput.Model
+	preview gitimport.ImportPreviewDto
+	bundles []bundleChoiceVo
+	items   []importItemVo
+	// undownloaded holds chosen plugins that could not be downloaded until the developer skips them or cancels.
+	undownloaded *gitimport.ImportPreviewDto
+	// held names the skills the hub already holds, as of the download.
+	held       map[string]bool
 	assistants []assistantChoiceVo
 	cursor     int
 	plan       hub.ChangeReportDto
@@ -71,6 +76,10 @@ func (wizard importModel) press(ctx context.Context, key tea.KeyMsg, useCase *gi
 			return wizard, nil
 		}
 		wizard.step--
+		if wizard.step == stepPlugins && len(wizard.bundles) == 0 {
+			wizard.step = stepRepository
+		}
+		wizard.undownloaded = nil
 		wizard.cursor = 0
 		if wizard.step == stepRepository {
 			return wizard, wizard.input.Focus()
@@ -95,6 +104,8 @@ func (wizard importModel) press(ctx context.Context, key tea.KeyMsg, useCase *gi
 			preview, err := useCase.Fetch(ctx, gitimport.FetchRequest{Reference: reference})
 			return fetchedMsg{preview: preview, err: err}
 		}
+	case stepPlugins:
+		return wizard.chooseBundles(ctx, key, useCase)
 	case stepSkills:
 		return wizard.chooseSkills(key), nil
 	case stepAssistants:
@@ -106,6 +117,50 @@ func (wizard importModel) press(ctx context.Context, key tea.KeyMsg, useCase *gi
 		}
 		return wizard, nil
 	}
+}
+
+func (wizard importModel) chooseBundles(ctx context.Context, key tea.KeyMsg, useCase *gitimport.GitImportUseCase) (importModel, tea.Cmd) {
+	if wizard.undownloaded != nil {
+		switch key.String() {
+		case "s":
+			return wizard.offer(*wizard.undownloaded, wizard.held), nil
+		case "c":
+			wizard.open = false
+		}
+		return wizard, nil
+	}
+	switch key.String() {
+	case "up", "k":
+		wizard.cursor = max(wizard.cursor-1, 0)
+	case "down", "j":
+		wizard.cursor = min(wizard.cursor+1, max(len(wizard.bundles)-1, 0))
+	case " ":
+		if wizard.cursor < len(wizard.bundles) && wizard.bundles[wizard.cursor].bundle.Supported {
+			wizard.bundles[wizard.cursor].chosen = !wizard.bundles[wizard.cursor].chosen
+		}
+	case "a", "n":
+		for index := range wizard.bundles {
+			wizard.bundles[index].chosen = key.String() == "a" && wizard.bundles[index].bundle.Supported
+		}
+	case "enter":
+		chosen := []string{}
+		for _, choice := range wizard.bundles {
+			if choice.chosen {
+				chosen = append(chosen, choice.bundle.Name)
+			}
+		}
+		if len(chosen) == 0 {
+			wizard.problem = "Choose at least one plugin"
+			return wizard, nil
+		}
+		wizard.waiting = "Downloading " + strings.Join(chosen, ", ") + "…"
+		request := gitimport.BundleChoiceRequest{Preview: wizard.preview, Bundles: chosen}
+		return wizard, func() tea.Msg {
+			preview, err := useCase.ChooseBundles(ctx, request)
+			return bundlesChosenMsg{preview: preview, err: err}
+		}
+	}
+	return wizard, nil
 }
 
 func (wizard importModel) chooseSkills(key tea.KeyMsg) importModel {
@@ -168,21 +223,35 @@ func (wizard importModel) receive(message tea.Msg, library []inventory.RowDto) i
 			wizard.problem = message.err.Error()
 			return wizard.refocused()
 		}
-		held := map[string]bool{}
+		wizard.held = map[string]bool{}
 		for _, row := range library {
-			held[row.Name] = true
+			wizard.held[row.Name] = true
 		}
-		wizard.preview = message.preview
-		wizard.items = nil
-		for _, item := range append(append([]gitimport.ImportableDto{}, message.preview.Skills...), message.preview.Commands...) {
-			wizard.items = append(wizard.items, importItemVo{item: item, inLibrary: held[item.Name], chosen: !held[item.Name]})
+		wizard.bundles = nil
+		for _, bundle := range message.preview.Bundles {
+			wizard.bundles = append(wizard.bundles, bundleChoiceVo{bundle: bundle, chosen: bundle.Supported})
 		}
-		wizard.step = stepSkills
-		wizard.cursor = 0
+		if len(wizard.bundles) > 0 {
+			wizard.preview = message.preview
+			wizard.step = stepPlugins
+			wizard.cursor = 0
+			return wizard
+		}
+		wizard = wizard.offer(message.preview, wizard.held)
 		if len(wizard.items) == 0 {
 			wizard.problem = "This repository has no skills or slash commands to import"
 			return wizard.refocused()
 		}
+	case bundlesChosenMsg:
+		if message.err != nil {
+			wizard.problem = message.err.Error()
+			return wizard
+		}
+		if len(message.preview.Unreachable) > 0 {
+			wizard.undownloaded = &message.preview
+			return wizard
+		}
+		return wizard.offer(message.preview, wizard.held)
 	case importPlannedMsg:
 		if message.err != nil {
 			wizard.problem = message.err.Error()
@@ -191,6 +260,19 @@ func (wizard importModel) receive(message tea.Msg, library []inventory.RowDto) i
 		}
 		wizard.plan = message.report
 	}
+	return wizard
+}
+
+// offer lists what preview offers for choosing; skills the hub already holds start unticked.
+func (wizard importModel) offer(preview gitimport.ImportPreviewDto, held map[string]bool) importModel {
+	wizard.preview = preview
+	wizard.undownloaded = nil
+	wizard.items = nil
+	for _, item := range append(append([]gitimport.ImportableDto{}, preview.Skills...), preview.Commands...) {
+		wizard.items = append(wizard.items, importItemVo{item: item, inLibrary: held[item.Name], chosen: !held[item.Name]})
+	}
+	wizard.step = stepSkills
+	wizard.cursor = 0
 	return wizard
 }
 
@@ -218,6 +300,9 @@ func (wizard importModel) request() gitimport.ImportRequest {
 func (wizard importModel) view(width int, spinner string, shortPath func(string) string) string {
 	steps := []string{}
 	for index, name := range stepNames {
+		if importStep(index) == stepPlugins && len(wizard.bundles) == 0 {
+			continue
+		}
 		switch {
 		case importStep(index) < wizard.step:
 			steps = append(steps, toneStyles[toneSuccess].Render("✓ "+name))
@@ -233,6 +318,12 @@ func (wizard importModel) view(width int, spinner string, shortPath func(string)
 	case stepRepository:
 		lines = append(lines, wizard.input.View(), "", mutedStyle.Render("owner/repo, a GitHub address, or any git address such as file:///path"))
 		keys = [][2]string{{"enter", "download"}, {"esc", "close"}}
+	case stepPlugins:
+		lines = append(lines, wizard.pluginLines(width)...)
+		keys = [][2]string{{"space", "choose"}, {"a", "all"}, {"n", "none"}, {"enter", "download"}, {"esc", "back"}}
+		if wizard.undownloaded != nil {
+			keys = [][2]string{{"s", "skip them"}, {"c", "cancel import"}}
+		}
 	case stepSkills:
 		lines = append(lines, wizard.skillLines(width)...)
 		keys = [][2]string{{"space", "choose"}, {"a", "all"}, {"n", "none"}, {"enter", "next"}, {"esc", "back"}}
@@ -259,6 +350,30 @@ func (wizard importModel) view(width int, spinner string, shortPath func(string)
 		hint = append(hint, keyStyle.Render(key[0])+" "+mutedStyle.Render(key[1]))
 	}
 	return strings.Join(append(lines, "", strings.Join(hint, "  ")), "\n")
+}
+
+func (wizard importModel) pluginLines(width int) []string {
+	lines := []string{strongStyle.Render(wizard.preview.Repository) + mutedStyle.Render(" lists these plugins:"), ""}
+	for index, choice := range wizard.bundles {
+		name := fit(choice.bundle.Name, 20)
+		if !choice.bundle.Supported {
+			lines = append(lines, wizard.pointer(index)+faintStyle.Render("[-] "+name+ansi.Truncate(choice.bundle.Reason, max(width-28, 8), "…")))
+			continue
+		}
+		about := choice.bundle.Place
+		if choice.bundle.Description != "" {
+			about = choice.bundle.Description + " · " + about
+		}
+		lines = append(lines, wizard.pointer(index)+checkbox(choice.chosen)+" "+name+mutedStyle.Render(ansi.Truncate(about, max(width-28, 8), "…")))
+	}
+	if wizard.undownloaded != nil {
+		lines = append(lines, "")
+		for _, problem := range wizard.undownloaded.Unreachable {
+			lines = append(lines, warnStyle.Render(lipgloss.NewStyle().Width(width).Render("! "+problem.Bundle+" could not be downloaded: "+problem.Reason)))
+		}
+		lines = append(lines, "", "Skip them and go on, or cancel the import?")
+	}
+	return lines
 }
 
 func (wizard importModel) skillLines(width int) []string {
@@ -290,6 +405,12 @@ func (wizard importModel) skillLines(width int) []string {
 	}
 	if len(wizard.preview.Excluded) > 0 {
 		lines = append(lines, "", mutedStyle.Render("Not included: "+strings.Join(wizard.preview.Excluded, ", ")))
+	}
+	for _, problem := range wizard.preview.Unreachable {
+		lines = append(lines, mutedStyle.Render(problem.Bundle+" was skipped: it could not be downloaded"))
+	}
+	for _, notice := range wizard.preview.Notices {
+		lines = append(lines, mutedStyle.Render(notice.Reason))
 	}
 	return lines
 }

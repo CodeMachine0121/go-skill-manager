@@ -106,7 +106,7 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		apply := message.apply
 		model.dialog.confirm = func(current Model, _ int) (Model, tea.Cmd) { return current.start("Working…", current.run(apply)) }
 		return model, nil
-	case fetchedMsg, importPlannedMsg:
+	case fetchedMsg, bundlesChosenMsg, importPlannedMsg:
 		model.wizard = model.wizard.receive(message, model.overview.Library)
 		return model, nil
 	case tea.KeyMsg:

@@ -62,6 +62,7 @@ type importStep int
 
 const (
 	stepRepository importStep = iota
+	stepPlugins
 	stepSkills
 	stepAssistants
 	stepReview
@@ -71,6 +72,11 @@ type importItemVo struct {
 	item      gitimport.ImportableDto
 	chosen    bool
 	inLibrary bool
+}
+
+type bundleChoiceVo struct {
+	bundle gitimport.BundleChoiceDto
+	chosen bool
 }
 
 type assistantChoiceVo struct {
@@ -101,6 +107,11 @@ type plannedMsg struct {
 }
 
 type fetchedMsg struct {
+	preview gitimport.ImportPreviewDto
+	err     error
+}
+
+type bundlesChosenMsg struct {
 	preview gitimport.ImportPreviewDto
 	err     error
 }
