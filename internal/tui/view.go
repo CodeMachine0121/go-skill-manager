@@ -36,6 +36,8 @@ func (model Model) View() string {
 		content = model.wizard.view(model.cardWidth()-4, model.spinner.View(), model.shortPath)
 	case model.updater.open:
 		content = model.updater.view(model.cardWidth()-4, model.spinner.View(), model.checks)
+	case model.plugins.open:
+		content = model.plugins.view(model.cardWidth()-4, model.overview.Assistants, model.status, model.shortPath)
 	default:
 		return screen
 	}
@@ -367,7 +369,7 @@ func (model Model) helpView(width int) string {
 	groups := []group{
 		{"MOVE", [][2]string{{"↑↓ j k", "choose a skill"}, {"←→ h l tab", "choose an assistant"}, {"pgup pgdn", "page up or down"}, {"home end", "first or last skill"}}},
 		{"LINK", [][2]string{{"space", "link or unlink a cell"}, {"a", "link everywhere"}, {"u", "unlink everywhere (asks)"}}},
-		{"HUB", [][2]string{{"enter", "adopt into hub (asks)"}, {"d", "remove from hub (asks)"}, {"g", "import from a repository"}, {"U", "update plugins"}}},
+		{"HUB", [][2]string{{"enter", "adopt into hub (asks)"}, {"d", "remove from hub (asks)"}, {"g", "import from a repository"}, {"U", "update plugins"}, {"p", "plugins"}}},
 		{"VIEW", [][2]string{{"/", "filter by name"}, {"f", "cycle what is shown"}, {"esc", "show every skill"}, {"r", "refresh"}}},
 	}
 	column := width / 2

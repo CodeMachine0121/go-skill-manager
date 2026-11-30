@@ -22,6 +22,7 @@ import (
 	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/git"
 	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/registrystore"
 	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/plugins"
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
 
@@ -49,6 +50,7 @@ func newScreen(t *testing.T, files map[string]string) *screen {
 		Library:          libraryUseCase,
 		Adoption:         adoption.NewAdoptionUseCase(catalog, libraryUseCase),
 		GitImport:        gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy("git"), libraryUseCase, filepath.Join(library, hub.MetadataDirectory, "cache")),
+		Plugins:          plugins.NewPluginsUseCase(libraryUseCase, catalog),
 		HomeDirectory:    home,
 		LibraryDirectory: library,
 	}

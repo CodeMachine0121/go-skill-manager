@@ -46,6 +46,7 @@ type Model struct {
 	dialog  dialogModel
 	wizard  importModel
 	updater updateModel
+	plugins pluginsModel
 	help    bool
 	// sources are the library's update sources; checks holds each one's background update check, and checking
 	// names the source being checked now.
@@ -103,7 +104,12 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case actionMsg:
 		model.busy = ""
 		model.status = message.status
+		if model.plugins.open {
+			return model, tea.Batch(model.load, model.listPlugins)
+		}
 		return model, model.load
+	case pluginsMsg:
+		return model.receivePlugins(message)
 	case resolvedMsg:
 		return model.resolved(message)
 	case plannedMsg:
@@ -149,6 +155,8 @@ func (model Model) press(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model.driveWizard(key)
 	case model.updater.open:
 		return model.driveUpdater(key)
+	case model.plugins.open:
+		return model.drivePlugins(key)
 	case model.filtering:
 		return model.typeFilter(key)
 	}
@@ -194,6 +202,8 @@ func (model Model) browse(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model.start("Refreshing…", model.load)
 	case "U":
 		return model.openUpdates()
+	case "p":
+		return model.openPlugins()
 	case "g":
 		model.wizard = newImportModel(model.overview.Assistants, model.cardWidth())
 		return model, model.wizard.input.Focus()

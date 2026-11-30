@@ -5,6 +5,7 @@ import (
 	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
 	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/plugins"
 )
 
 // Dependencies are the use cases the screen drives, and the folders it shows.
@@ -13,6 +14,7 @@ type Dependencies struct {
 	Library   *hub.LibraryUseCase
 	Adoption  *adoption.AdoptionUseCase
 	GitImport *gitimport.GitImportUseCase
+	Plugins   *plugins.PluginsUseCase
 	// HomeDirectory is shown as ~ in paths.
 	HomeDirectory string
 	// LibraryDirectory is the hub folder named in the title bar.
@@ -145,4 +147,10 @@ type updatedMsg struct {
 type importPlannedMsg struct {
 	report hub.ChangeReportDto
 	err    error
+}
+
+// pluginsMsg carries the library's plugins for the plugin card.
+type pluginsMsg struct {
+	plugins []plugins.PluginDto
+	err     error
 }

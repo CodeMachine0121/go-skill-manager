@@ -46,10 +46,16 @@ type updateItemVo struct {
 	overwrite bool
 }
 
-func newUpdateModel(sources []gitimport.UpdateSourceDto, checks map[string]gitimport.SourceCheckDto) updateModel {
+// newUpdateModel opens the update card with the sources that have an update ticked, or only the source only when
+// it is given.
+func newUpdateModel(sources []gitimport.UpdateSourceDto, checks map[string]gitimport.SourceCheckDto, only string) updateModel {
 	choices := []sourceChoiceVo{}
 	for _, source := range sources {
-		choices = append(choices, sourceChoiceVo{source: source, chosen: checks[source.Key].Mark == gitimport.MarkUpdateAvailable})
+		chosen := checks[source.Key].Mark == gitimport.MarkUpdateAvailable
+		if only != "" {
+			chosen = source.Key == only
+		}
+		choices = append(choices, sourceChoiceVo{source: source, chosen: chosen})
 	}
 	return updateModel{open: true, choices: choices}
 }
@@ -331,7 +337,7 @@ func (model Model) openUpdates() (tea.Model, tea.Cmd) {
 		model.status = statusVo{text: "Nothing imported from a repository to update", tone: toneInfo}
 		return model, nil
 	}
-	model.updater = newUpdateModel(model.sources, model.checks)
+	model.updater = newUpdateModel(model.sources, model.checks, "")
 	return model, nil
 }
 
