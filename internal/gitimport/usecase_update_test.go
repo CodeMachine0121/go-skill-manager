@@ -391,3 +391,19 @@ func TestGitImportUseCase_RefreshFollowsAPluginMovedToAnotherFolderOfAnUnchanged
 	assert.Equal(t, StatusUpdated, itemOf(report, "write").Status)
 	assert.Equal(t, skillFile("write", "New"), readFile(t, filepath.Join(env.library, "write/SKILL.md")))
 }
+
+func TestGitImportUseCase_PreviewUpdateChangesNothing(t *testing.T) {
+	env := newEnvironment(t)
+	importFromMarketplace(t, env, tddRepository("Red green"), reviewRepository())
+	key := sourceKey(t, env, "tdd")
+	require.NoError(t, os.WriteFile(filepath.Join(env.library, "red-green", "SKILL.md"), []byte("mine\n"), 0o644))
+	env.serves(t, "", commitOne, marketplaceFile(tddEntry+","+reviewEntry))
+	env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green v2"))
+
+	report, err := env.useCase.PreviewUpdate(context.Background(), []string{key})
+
+	require.NoError(t, err)
+	assert.Equal(t, StatusConflict, itemOf(report, "red-green").Status)
+	assert.Equal(t, []string{"SKILL.md"}, itemOf(report, "red-green").ChangedFiles)
+	assert.Equal(t, "mine\n", readFile(t, filepath.Join(env.library, "red-green", "SKILL.md")))
+}

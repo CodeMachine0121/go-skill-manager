@@ -29,9 +29,15 @@ func (useCase *GitImportUseCase) UpdateSources(ctx context.Context) ([]UpdateSou
 	return sources, nil
 }
 
+// PreviewUpdate tells what updating the given sources would do to each of their skills, without changing
+// anything; skills the developer edited that have a newer version come back as conflicts.
+func (useCase *GitImportUseCase) PreviewUpdate(ctx context.Context, sources []string) (RefreshReportDto, error) {
+	return useCase.Refresh(ctx, RefreshRequest{Sources: sources, Policy: PolicyAsk, DryRun: true})
+}
+
 // CheckSource finds out what updating one source would do, without changing anything.
 func (useCase *GitImportUseCase) CheckSource(ctx context.Context, key string) (SourceCheckDto, error) {
-	report, err := useCase.Refresh(ctx, RefreshRequest{Sources: []string{key}, Policy: PolicyAsk, DryRun: true})
+	report, err := useCase.PreviewUpdate(ctx, []string{key})
 	if err != nil {
 		return SourceCheckDto{}, err
 	}
