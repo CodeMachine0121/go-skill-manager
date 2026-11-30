@@ -251,14 +251,14 @@ func TestScreen_AdoptShowsThePlanBeforeMovingAnything(t *testing.T) {
 	refused := s.view()
 	s.press("enter")
 	asked := s.view()
-	movedBeforeAnswer := s.exists(".skills/my-notes")
+	movedBeforeAnswer := s.inLibrary("my-notes")
 	s.press("y")
 
 	assert.Contains(t, refused, "my-notes is not in the hub yet; press enter to adopt it first")
 	assert.Contains(t, asked, "Adopt my-notes into the hub?")
 	assert.Contains(t, asked, "move ~/.claude/skills/my-notes")
 	assert.False(t, movedBeforeAnswer)
-	assert.True(t, s.exists(".skills/my-notes"))
+	assert.True(t, s.inLibrary("my-notes"))
 	assert.Contains(t, s.view(), "IN HUB · 1")
 	assert.NotContains(t, s.view(), "NOT IN HUB")
 	s.press("enter")
@@ -282,7 +282,7 @@ func TestScreen_AdoptWhenSeveralAssistantsHaveTheSkill(t *testing.T) {
 	assert.Contains(t, choosing, "▸ Claude Code")
 	assert.Contains(t, ignoredY, "Several assistants have commit")
 	assert.Contains(t, planned, "move ~/.agents/skills/commit")
-	assert.True(t, s.exists(".skills/commit"))
+	assert.True(t, s.inLibrary("commit"))
 	info, err := os.Lstat(filepath.Join(s.home, ".claude/skills/commit"))
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
@@ -296,7 +296,7 @@ func TestScreen_RemoveDeletesAHubSkillAfterAsking(t *testing.T) {
 	choosing := s.view()
 	s.press("enter")
 	planned := s.view()
-	deletedBeforeAnswer := !s.exists(".skills/clarify")
+	deletedBeforeAnswer := !s.inLibrary("clarify")
 	s.press("y")
 
 	assert.Contains(t, choosing, "Remove clarify from the hub?")
@@ -305,7 +305,7 @@ func TestScreen_RemoveDeletesAHubSkillAfterAsking(t *testing.T) {
 	assert.Contains(t, planned, "delete clarify from the library")
 	assert.Contains(t, planned, "disconnect Claude Code")
 	assert.False(t, deletedBeforeAnswer)
-	assert.False(t, s.exists(".skills/clarify"))
+	assert.False(t, s.inLibrary("clarify"))
 	assert.False(t, s.exists(".claude/skills/clarify"))
 	assert.NotContains(t, s.view(), "IN HUB · 1")
 }
@@ -320,7 +320,7 @@ func TestScreen_RemoveReturnsAnAdoptedSkillToItsAssistant(t *testing.T) {
 
 	assert.Contains(t, planned, "Return my-notes to where it came from?")
 	assert.Contains(t, planned, "return my-notes to ~/.claude/skills/my-notes")
-	assert.False(t, s.exists(".skills/my-notes"))
+	assert.False(t, s.inLibrary("my-notes"))
 	info, err := os.Lstat(filepath.Join(s.home, ".claude/skills/my-notes"))
 	require.NoError(t, err)
 	assert.True(t, info.IsDir())
@@ -555,7 +555,7 @@ func TestScreen_ImportFromARepository(t *testing.T) {
 	assistants := s.view()
 	s.press("space", "enter")
 	review := s.view()
-	importedBeforeConfirming := s.exists(".skills/alpha")
+	importedBeforeConfirming := s.inLibrary("alpha")
 	s.press("enter")
 
 	assert.Contains(t, empty, "● Repository")
@@ -570,9 +570,9 @@ func TestScreen_ImportFromARepository(t *testing.T) {
 	assert.Contains(t, review, "connect Claude Code: ~/.claude/skills/alpha")
 	assert.NotContains(t, review, "beta")
 	assert.False(t, importedBeforeConfirming)
-	assert.True(t, s.exists(".skills/alpha"))
+	assert.True(t, s.inLibrary("alpha"))
 	assert.True(t, s.exists(".claude/skills/alpha"))
-	assert.False(t, s.exists(".skills/beta"))
+	assert.False(t, s.inLibrary("beta"))
 	assert.NotContains(t, s.view(), "Import from a repository")
 	assert.Contains(t, s.view(), "from file://")
 }
@@ -593,7 +593,7 @@ func TestScreen_ImportStepsBackAndCloses(t *testing.T) {
 	assert.Contains(t, backAtRepository, "● Repository")
 	assert.NotContains(t, s.view(), "Import from a repository")
 	assert.Contains(t, s.view(), "Import cancelled; nothing changed")
-	assert.False(t, s.exists(".skills/alpha"))
+	assert.False(t, s.inLibrary("alpha"))
 }
 
 func TestScreen_ImportProblemsStayInTheCard(t *testing.T) {

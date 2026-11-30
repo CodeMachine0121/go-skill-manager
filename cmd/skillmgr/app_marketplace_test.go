@@ -37,8 +37,8 @@ func TestApplication_ImportChosenPluginsOfAMarketplace(t *testing.T) {
 	assert.Contains(t, output, "bundle marketplace · 3 plugins")
 	assert.Contains(t, output, "  lint: not supported: not kept in a repository\n")
 	assert.Contains(t, output, "Chosen plugins: 1 skills · 0 slash commands")
-	assert.True(t, s.exists(".skills/pr-review"))
-	assert.False(t, s.exists(".skills/red-green"))
+	assert.True(t, s.inLibrary("pr-review"))
+	assert.False(t, s.inLibrary("red-green"))
 	assert.NotContains(t, output, "Plugins to import:")
 }
 
@@ -48,8 +48,8 @@ func TestApplication_ImportEveryPluginWithNobodyToAsk(t *testing.T) {
 
 	s.mustRun("", "add", marketplace, "--assistants", "claude")
 
-	assert.True(t, s.exists(".skills/pr-review"))
-	assert.True(t, s.exists(".skills/red-green"))
+	assert.True(t, s.inLibrary("pr-review"))
+	assert.True(t, s.inLibrary("red-green"))
 }
 
 func TestApplication_ChoosePluginsInteractively(t *testing.T) {
@@ -59,8 +59,8 @@ func TestApplication_ChoosePluginsInteractively(t *testing.T) {
 	output := s.mustRun("1\n\n\ny\n", "add", marketplace)
 
 	assert.Contains(t, output, "Plugins to import:\n  [x] 1) tdd\n  [x] 2) review\n")
-	assert.True(t, s.exists(".skills/red-green"))
-	assert.False(t, s.exists(".skills/pr-review"))
+	assert.True(t, s.inLibrary("red-green"))
+	assert.False(t, s.inLibrary("pr-review"))
 }
 
 func TestApplication_APluginThatCannotBeDownloaded(t *testing.T) {
@@ -93,7 +93,7 @@ func TestApplication_APluginThatCannotBeDownloaded(t *testing.T) {
 				require.NoError(t, err, output)
 			}
 			assert.Contains(t, output, testCase.expectedOutput)
-			assert.Equal(t, testCase.expectedTddSkill, s.exists(".skills/red-green"))
+			assert.Equal(t, testCase.expectedTddSkill, s.inLibrary("red-green"))
 		})
 	}
 }
@@ -105,7 +105,7 @@ func TestApplication_PluginsNamedForARepositoryThatIsNoMarketplace(t *testing.T)
 	_, err := s.run("", "add", url, "--plugins", "tdd")
 
 	assert.ErrorIs(t, err, gitimport.ErrNotMarketplace)
-	assert.False(t, s.exists(".skills/react"))
+	assert.False(t, s.inLibrary("react"))
 }
 
 func TestApplication_ChoosingNoPlugin(t *testing.T) {
@@ -115,8 +115,8 @@ func TestApplication_ChoosingNoPlugin(t *testing.T) {
 	output := s.mustRun("n\n", "add", marketplace)
 
 	assert.Contains(t, output, "Nothing selected.")
-	assert.False(t, s.exists(".skills/red-green"))
-	assert.False(t, s.exists(".skills/pr-review"))
+	assert.False(t, s.inLibrary("red-green"))
+	assert.False(t, s.inLibrary("pr-review"))
 }
 
 func TestApplication_UpdateTellsThatAPluginMoved(t *testing.T) {
@@ -132,7 +132,7 @@ func TestApplication_UpdateTellsThatAPluginMoved(t *testing.T) {
 	output := s.mustRun("", "update")
 
 	assert.Contains(t, output, "tdd moved to dave/tdd\nred-green updated to ")
-	assert.Equal(t, skillFile("red-green")+"moved\n", readFile(t, s.path(".skills/red-green/SKILL.md")))
+	assert.Equal(t, skillFile("red-green")+"moved\n", readFile(t, filepath.Join(s.skillPath("red-green"), "SKILL.md")))
 }
 
 func TestApplication_APluginThatIsAnotherMarketplace(t *testing.T) {
@@ -145,7 +145,7 @@ func TestApplication_APluginThatIsAnotherMarketplace(t *testing.T) {
 	output := s.mustRun("", "add", marketplace, "--yes")
 
 	assert.Contains(t, output, "suite is another catalogue; import carol/suite on its own\n")
-	assert.True(t, s.exists(".skills/red-green"))
+	assert.True(t, s.inLibrary("red-green"))
 }
 
 func TestApplication_MarketplaceImportFailures(t *testing.T) {
@@ -170,7 +170,7 @@ func TestApplication_MarketplaceImportFailures(t *testing.T) {
 			if testCase.expectedError != nil {
 				assert.ErrorIs(t, err, testCase.expectedError)
 			}
-			assert.False(t, s.exists(".skills/red-green"))
+			assert.False(t, s.inLibrary("red-green"))
 		})
 	}
 }
@@ -181,14 +181,14 @@ func TestApplication_UpdateOverwritesAnEditedMarketplaceSkillWhenAsked(t *testin
 	marketplace := repositoryNamed(t, "alice/market", map[string]string{".claude-plugin/marketplace.json": `{"plugins":[` +
 		`{"name":"tdd","source":{"source":"url","url":"` + tddURL + `"}}]}`})
 	s.mustRun("", "add", marketplace, "--yes")
-	require.NoError(t, os.WriteFile(s.path(".skills/red-green/SKILL.md"), []byte("mine\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(s.skillPath("red-green"), "SKILL.md"), []byte("mine\n"), 0o644))
 	work := strings.TrimPrefix(tddURL, "file://")
 	require.NoError(t, os.WriteFile(filepath.Join(work, "skills/red-green/SKILL.md"), []byte(skillFile("red-green")+"v2\n"), 0o644))
 	gitCommit(t, work, "commit", "--quiet", "-am", "v2")
 
 	kept := s.mustRun("", "update")
 	asked := s.mustRun("d\nk\n", "update")
-	keptContent := readFile(t, s.path(".skills/red-green/SKILL.md"))
+	keptContent := readFile(t, filepath.Join(s.skillPath("red-green"), "SKILL.md"))
 	overwritten := s.mustRun("o\n", "update")
 
 	assert.Contains(t, kept, "red-green was skipped because it has local edits")
@@ -197,7 +197,7 @@ func TestApplication_UpdateOverwritesAnEditedMarketplaceSkillWhenAsked(t *testin
 	assert.Contains(t, asked, "red-green kept as you edited it")
 	assert.Equal(t, "mine\n", keptContent)
 	assert.Contains(t, overwritten, "red-green updated to ")
-	assert.Equal(t, skillFile("red-green")+"v2\n", readFile(t, s.path(".skills/red-green/SKILL.md")))
+	assert.Equal(t, skillFile("red-green")+"v2\n", readFile(t, filepath.Join(s.skillPath("red-green"), "SKILL.md")))
 }
 
 func TestApplication_SkippingAPluginKeepsTheOtherChoices(t *testing.T) {
@@ -213,6 +213,6 @@ func TestApplication_SkippingAPluginKeepsTheOtherChoices(t *testing.T) {
 
 	assert.Contains(t, output, "review was skipped: it could not be downloaded\n")
 	assert.Contains(t, output, "Skills to import:\n  [x] 1) alpha\n  [x] 2) beta\n")
-	assert.True(t, s.exists(".skills/alpha"))
-	assert.False(t, s.exists(".skills/beta"))
+	assert.True(t, s.inLibrary("alpha"))
+	assert.False(t, s.inLibrary("beta"))
 }

@@ -151,7 +151,8 @@ func (useCase *GitImportUseCase) download(ctx context.Context, place BundlePlace
 // refreshMarketplace refreshes the skills that came through one marketplace. The marketplace is read first: a
 // plugin no longer listed keeps its skills, a plugin that moved or was fixed to another version is followed (and
 // a notice says so), and then each skill is refreshed like any repository skill from where its plugin lives now.
-func (useCase *GitImportUseCase) refreshMarketplace(ctx context.Context, skills []hub.LibrarySkillDto, request RefreshRequest, report *RefreshReportDto) error {
+func (useCase *GitImportUseCase) refreshMarketplace(ctx context.Context, skills []hub.LibrarySkillDto, request RefreshRequest, report *RefreshReportDto,
+	shared sharedRefreshVo) error {
 	origin := skills[0].Origin
 	// The marketplace address was recorded from a parsed reference, so it always parses again.
 	self, _ := NewReferenceVo(origin.Marketplace)
@@ -193,6 +194,9 @@ func (useCase *GitImportUseCase) refreshMarketplace(ctx context.Context, skills 
 		}
 		followed := librarySkill
 		followed.Origin = domain.Follow(librarySkill.Origin, change)
+		if downloadErr == nil {
+			shared.note(followed, filepath.Join(download.directory, filepath.FromSlash(followed.Origin.BundlePath)))
+		}
 		item, err := useCase.refreshSkill(ctx, followed, download.directory, download.commit, downloadErr, change.Kind != PlaceSame, request)
 		if err != nil {
 			return err

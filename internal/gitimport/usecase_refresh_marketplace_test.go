@@ -118,7 +118,7 @@ func TestGitImportUseCase_RefreshFollowsTheMarketplace(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, testCase.expectedItem, itemOf(report, "red-green"))
 			assert.Equal(t, testCase.expectedNotices, report.Notices)
-			assert.Equal(t, testCase.expectedContent, readFile(t, filepath.Join(env.library, "red-green/SKILL.md")))
+			assert.Equal(t, testCase.expectedContent, readFile(t, filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")))
 			assert.Equal(t, testCase.expectedOrigin, env.saved(t).Skills["red-green"].Origin.Repository)
 			env.git.AssertExpectations(t)
 		})
@@ -136,7 +136,7 @@ func TestGitImportUseCase_RefreshUpdatesTheOtherPluginWhenOneCannotBeReached(t *
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusUpdated, itemOf(report, "pr-review").Status)
-	assert.Equal(t, skillFile("pr-review", "Review v2"), readFile(t, filepath.Join(env.library, "pr-review/SKILL.md")))
+	assert.Equal(t, skillFile("pr-review", "Review v2"), readFile(t, filepath.Join(env.skillPath(t, "pr-review"), "SKILL.md")))
 }
 
 func TestGitImportUseCase_RefreshWhenTheMarketplaceCannotBeReached(t *testing.T) {
@@ -152,7 +152,7 @@ func TestGitImportUseCase_RefreshWhenTheMarketplaceCannotBeReached(t *testing.T)
 		assert.Equal(t, StatusUnreachable, item.Status)
 		assert.Equal(t, name+": the repository could not be reached: "+repositoryURL+" (git: not found)", item.Message)
 	}
-	assert.Equal(t, skillFile("red-green", "Red green"), readFile(t, filepath.Join(env.library, "red-green/SKILL.md")))
+	assert.Equal(t, skillFile("red-green", "Red green"), readFile(t, filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")))
 	env.git.AssertNumberOfCalls(t, "Clone", 4)
 }
 
@@ -172,7 +172,7 @@ func TestGitImportUseCase_RefreshOfAnEditedMarketplaceSkill(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			env := newEnvironment(t)
 			importFromMarketplace(t, env, tddRepository("Red green"), reviewRepository())
-			skillPath := filepath.Join(env.library, "red-green", "SKILL.md")
+			skillPath := filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")
 			require.NoError(t, os.WriteFile(skillPath, []byte("edited by the developer\n"), 0o644))
 			env.serves(t, "", commitOne, marketplaceFile(tddEntry+","+reviewEntry))
 			env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green v2"))
@@ -202,7 +202,7 @@ func TestGitImportUseCase_RefreshRebuildsAGeneratedSkillWhosePluginMoved(t *test
 	require.NoError(t, err)
 	assert.Equal(t, RefreshItemDto{Skill: "tdd--go", Status: StatusUpdated, Message: "tdd--go updated to 2222222"}, itemOf(report, "tdd--go"))
 	assert.Equal(t, []string{"tdd moved to dave/tdd (plugins/tdd)"}, report.Notices)
-	assert.Contains(t, readFile(t, filepath.Join(env.library, "tdd--go/SKILL.md")), "Go from dave")
+	assert.Contains(t, readFile(t, filepath.Join(env.skillPath(t, "tdd--go"), "SKILL.md")), "Go from dave")
 	origin := env.saved(t).Skills["tdd--go"].Origin
 	assert.Equal(t, daveURL, origin.Repository)
 	assert.Equal(t, "plugins/tdd", origin.BundlePath)
@@ -225,7 +225,7 @@ func TestGitImportUseCase_RefreshOfASkillFromAPluginInsideTheMarketplace(t *test
 
 	require.NoError(t, err)
 	assert.Equal(t, []RefreshItemDto{{Skill: "kept", Status: StatusUpdated, Message: "kept updated to 2222222"}}, report.Items)
-	assert.Equal(t, skillFile("kept", "Kept v2"), readFile(t, filepath.Join(env.library, "kept/SKILL.md")))
+	assert.Equal(t, skillFile("kept", "Kept v2"), readFile(t, filepath.Join(env.skillPath(t, "kept"), "SKILL.md")))
 	env.git.AssertNumberOfCalls(t, "Clone", 2)
 }
 
@@ -263,7 +263,7 @@ func TestGitImportUseCase_RefreshRebuildsFromAPluginInsideAMarketplaceAtABranch(
 
 	require.NoError(t, err)
 	assert.Equal(t, []RefreshItemDto{{Skill: "local--go", Status: StatusUpdated, Message: "local--go updated to 2222222"}}, report.Items)
-	assert.Contains(t, readFile(t, filepath.Join(env.library, "local--go/SKILL.md")), "Go further")
+	assert.Contains(t, readFile(t, filepath.Join(env.skillPath(t, "local--go"), "SKILL.md")), "Go further")
 }
 
 func TestGitImportUseCase_RefreshFollowsAPluginMovedInsideAMarketplaceAtABranch(t *testing.T) {
@@ -286,7 +286,7 @@ func TestGitImportUseCase_RefreshFollowsAPluginMovedInsideAMarketplaceAtABranch(
 	require.NoError(t, err)
 	assert.Equal(t, []string{"local moved to plugins/moved in this repository"}, report.Notices)
 	assert.Equal(t, StatusUpdated, itemOf(report, "local--go").Status)
-	assert.Contains(t, readFile(t, filepath.Join(env.library, "local--go/SKILL.md")), "Go from the new folder")
+	assert.Contains(t, readFile(t, filepath.Join(env.skillPath(t, "local--go"), "SKILL.md")), "Go from the new folder")
 	assert.Equal(t, "plugins/moved", env.saved(t).Skills["local--go"].Origin.BundlePath)
 }
 
@@ -300,5 +300,5 @@ func TestGitImportUseCase_RefreshStopsWhenAPluginSkillCannotBeReplaced(t *testin
 	_, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 
 	assert.ErrorIs(t, err, hub.ErrMissingDescription)
-	assert.Equal(t, skillFile("red-green", "Red green"), readFile(t, filepath.Join(env.library, "red-green/SKILL.md")))
+	assert.Equal(t, skillFile("red-green", "Red green"), readFile(t, filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")))
 }

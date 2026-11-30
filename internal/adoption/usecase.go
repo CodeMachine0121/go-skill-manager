@@ -79,6 +79,9 @@ func (useCase *AdoptionUseCase) Adopt(ctx context.Context, request AdoptionReque
 		if err != nil {
 			return hub.ChangeReportDto{}, err
 		}
+		if admission.Plugin != nil && request.PluginAs != "" {
+			admission.Plugin.Folder = request.PluginAs
+		}
 		admissions = append(admissions, admission)
 	}
 	return useCase.library.Admit(ctx, hub.AdmitRequest{Skills: admissions, DryRun: request.DryRun})

@@ -64,11 +64,39 @@ func importSources(t *testing.T, s *screen) sources {
 	return repositories
 }
 
+// library reads skill name's SKILL.md wherever the library keeps it.
 func (s *screen) library(name string) string {
 	s.t.Helper()
-	content, err := os.ReadFile(filepath.Join(s.home, ".skills", name, "SKILL.md"))
+	content, err := os.ReadFile(filepath.Join(s.skillPath(name), "SKILL.md"))
 	require.NoError(s.t, err)
 	return string(content)
+}
+
+// inLibrary tells whether the library holds skill name with its folder on disk.
+func (s *screen) inLibrary(name string) bool {
+	s.t.Helper()
+	snapshot, err := s.deps.Library.Snapshot(context.Background())
+	require.NoError(s.t, err)
+	for _, librarySkill := range snapshot.Skills {
+		if librarySkill.Name == name {
+			_, err := os.Stat(librarySkill.Path)
+			return err == nil
+		}
+	}
+	return false
+}
+
+func (s *screen) skillPath(name string) string {
+	s.t.Helper()
+	snapshot, err := s.deps.Library.Snapshot(context.Background())
+	require.NoError(s.t, err)
+	for _, librarySkill := range snapshot.Skills {
+		if librarySkill.Name == name {
+			return librarySkill.Path
+		}
+	}
+	s.t.Fatalf("the library holds no %s", name)
+	return ""
 }
 
 func TestScreen_UpdateListsSourcesAndWhichHaveUpdates(t *testing.T) {
@@ -241,7 +269,7 @@ func TestScreen_UpdateKeepsOrReplacesEditedSkills(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			s := newScreen(t, nil)
 			repositories := importSources(t, s)
-			require.NoError(t, os.WriteFile(filepath.Join(s.home, ".skills/red-green/SKILL.md"), []byte("mine\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(s.skillPath("red-green"), "SKILL.md"), []byte("mine\n"), 0o644))
 			commitFiles(t, repositories.tdd, map[string]string{
 				"skills/red-green/SKILL.md": skillFile("red-green") + "v2\n", "skills/refactor/SKILL.md": skillFile("refactor") + "v2\n",
 			})
@@ -268,7 +296,7 @@ func TestScreen_UpdateKeepsOrReplacesEditedSkills(t *testing.T) {
 func TestScreen_UpdateLeavesAnEditedSkillWithNoNewerVersion(t *testing.T) {
 	s := newScreen(t, nil)
 	repositories := importSources(t, s)
-	require.NoError(t, os.WriteFile(filepath.Join(s.home, ".skills/red-green/SKILL.md"), []byte("mine\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(s.skillPath("red-green"), "SKILL.md"), []byte("mine\n"), 0o644))
 	commitFiles(t, repositories.tdd, map[string]string{"skills/refactor/SKILL.md": skillFile("refactor") + "v2\n"})
 	s.press("r")
 

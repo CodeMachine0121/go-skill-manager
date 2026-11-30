@@ -300,3 +300,61 @@ func TestAdoptionUseCase_PreviewChangesNothing(t *testing.T) {
 	assert.True(t, isRealDirectory(original))
 	assert.False(t, exists(filepath.Join(env.library, "my-notes")))
 }
+
+func TestAdoptionUseCase_InstalledPluginSkillIsKeptInItsPluginFolder(t *testing.T) {
+	env := newEnvironment(t)
+	installed := env.path(".claude/plugins/cache/market/tdd/1.0.0")
+	writeTree(t, installed, map[string]string{
+		".claude-plugin/plugin.json":    `{"name":"tdd"}`,
+		"skills/red-green/SKILL.md":     skillFile("red-green"),
+		"skills/refactor/SKILL.md":      skillFile("refactor"),
+		"scripts/helper.sh":             "echo helper",
+		"skills/red-green/scripts/a.sh": "source ../../../scripts/helper.sh\n",
+	})
+
+	report, err := adoptByName(t, env, "red-green", provider.Codex)
+
+	require.NoError(t, err)
+	folder := filepath.Join(env.library, "tdd")
+	assert.Equal(t, skillFile("red-green"), readFile(t, filepath.Join(folder, "skills/red-green/SKILL.md")))
+	assert.Equal(t, "echo helper", readFile(t, filepath.Join(folder, "scripts/helper.sh")))
+	assert.False(t, exists(filepath.Join(folder, "skills/refactor")))
+	assert.False(t, exists(filepath.Join(env.library, "red-green")))
+	assert.Equal(t, filepath.Join(folder, "skills/red-green"), linkTarget(t, env.path(".agents/skills/red-green")))
+	assert.Equal(t, skillFile("red-green"), readFile(t, filepath.Join(installed, "skills/red-green/SKILL.md")))
+	assert.True(t, exists(filepath.Join(installed, "scripts/helper.sh")), "the installed plugin is unchanged")
+	assert.Empty(t, report.Notes)
+	assert.Equal(t, "installed claude tdd", env.saved(t).Plugins["tdd"].Source)
+}
+
+func TestAdoptionUseCase_InstalledPluginSkillUnderAnotherFolderName(t *testing.T) {
+	env := newEnvironment(t)
+	writeTree(t, env.path(".claude/plugins/cache/market/tdd/1.0.0"), map[string]string{
+		".claude-plugin/plugin.json": `{"name":"tdd"}`, "skills/red-green/SKILL.md": skillFile("red-green"),
+	})
+	resolution, err := env.useCase.Resolve(context.Background(), ResolveRequest{Name: "red-green"})
+	require.NoError(t, err)
+
+	_, err = env.useCase.Adopt(context.Background(), AdoptionRequest{Candidates: resolution.Candidates, PluginAs: "tdd-claude"})
+
+	require.NoError(t, err)
+	assert.True(t, exists(filepath.Join(env.library, "tdd-claude", "skills/red-green/SKILL.md")))
+}
+
+func TestAdoptionUseCase_InstalledPluginThatCannotBeRead(t *testing.T) {
+	env := newEnvironment(t)
+	installed := env.path(".claude/plugins/cache/market/tdd/1.0.0")
+	writeTree(t, installed, map[string]string{
+		".claude-plugin/plugin.json": `{"name":"tdd"}`, "skills/red-green/SKILL.md": skillFile("red-green"), "locked/file": "x",
+	})
+	resolution, err := env.useCase.Resolve(context.Background(), ResolveRequest{Name: "red-green"})
+	require.NoError(t, err)
+	locked := filepath.Join(installed, "locked")
+	require.NoError(t, os.Chmod(locked, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	_, err = env.useCase.Adopt(context.Background(), AdoptionRequest{Candidates: resolution.Candidates})
+
+	assert.Error(t, err)
+	assert.False(t, exists(filepath.Join(env.library, "tdd")))
+}
