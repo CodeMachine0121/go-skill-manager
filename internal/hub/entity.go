@@ -35,6 +35,10 @@ type OriginRecord struct {
 	ContentHash string `json:"contentHash,omitempty"`
 	SourceHash  string `json:"sourceHash,omitempty"`
 	Bundle      string `json:"bundle,omitempty"`
+
+	Marketplace          string `json:"marketplace,omitempty"`
+	MarketplaceReference string `json:"marketplaceReference,omitempty"`
+	BundlePath           string `json:"bundlePath,omitempty"`
 }
 
 // ConnectionRecord is a link skillmgr created so an assistant can use a library skill.
@@ -73,5 +77,9 @@ func (record OriginRecord) ToVo() OriginVo {
 		ContentHash: record.ContentHash,
 		SourceHash:  record.SourceHash,
 		Bundle:      record.Bundle,
+
+		Marketplace:          record.Marketplace,
+		MarketplaceReference: record.MarketplaceReference,
+		BundlePath:           record.BundlePath,
 	}
 }

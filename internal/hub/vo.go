@@ -55,6 +55,12 @@ type OriginVo struct {
 	// SourceHash fingerprints the slash command a generated skill was built from.
 	SourceHash string
 	Bundle     string
+	// Marketplace and MarketplaceReference locate the marketplace a plugin skill came through; refreshing reads
+	// it first to find where the plugin lives now.
+	Marketplace          string
+	MarketplaceReference string
+	// BundlePath is the plugin's folder inside Repository; Subpath lies within it.
+	BundlePath string
 }
 
 // ToRecord turns the origin into its stored form.
@@ -70,6 +76,10 @@ func (origin OriginVo) ToRecord() OriginRecord {
 		ContentHash: origin.ContentHash,
 		SourceHash:  origin.SourceHash,
 		Bundle:      origin.Bundle,
+
+		Marketplace:          origin.Marketplace,
+		MarketplaceReference: origin.MarketplaceReference,
+		BundlePath:           origin.BundlePath,
 	}
 }
 

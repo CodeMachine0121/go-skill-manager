@@ -221,6 +221,12 @@ func (useCase *LibraryUseCase) Rebuild(ctx context.Context, request RebuildReque
 	if !found || Kind(record.Kind) != KindGenerated {
 		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNotGenerated)
 	}
+	if request.Origin != nil {
+		moved := request.Origin.ToRecord()
+		moved.SourceHash = record.Origin.SourceHash
+		record.Origin = moved
+		library.SetOrigin(request.Skill, moved)
+	}
 	plan := &ChangePlanDomain{}
 	report := ChangeReportDto{DryRun: request.DryRun}
 	useCase.planRebuild(library, plan, &report, request.Skill, record)
