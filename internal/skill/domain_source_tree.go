@@ -171,7 +171,11 @@ func (tree SourceTreeDomain) marketplacePlugins() ([]string, bool) {
 				plugins = append(plugins, path)
 			}
 		}
-		return plugins, true
+		// A marketplace whose plugins all live elsewhere (a URL or another repository, often this very one)
+		// says nothing about this tree, so the tree is inspected as if it had no marketplace.
+		if len(plugins) > 0 {
+			return plugins, true
+		}
 	}
 	return nil, false
 }

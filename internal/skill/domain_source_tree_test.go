@@ -90,6 +90,29 @@ func TestSourceTreeDomain_Inspect(t *testing.T) {
 			expectedKind: SourceKindNone,
 		},
 		{
+			name: "a marketplace that only lists remote plugins falls back to the bundle beside it",
+			files: map[string]string{
+				".claude-plugin/marketplace.json": `{"plugins":[{"name":"sdd-skills","source":{"source":"url","url":"https://github.com/x/y.git"}}]}`,
+				".claude-plugin/plugin.json":      `{"name":"sdd-skills"}`,
+				"skills/prd/SKILL.md":             "x",
+				"skills/commit/SKILL.md":          "x",
+				"hooks/hooks.json":                "{}",
+			},
+			expectedKind:     SourceKindBundle,
+			expectedBundle:   "sdd-skills",
+			expectedSkills:   []string{"skills/commit", "skills/prd"},
+			expectedExcluded: []string{ExcludedHooks},
+		},
+		{
+			name: "a marketplace that only lists remote plugins falls back to the skills in the repository",
+			files: map[string]string{
+				".agents/plugins/marketplace.json": `{"plugins":[{"source":{"source":"github","repo":"x/y"}}]}`,
+				"skills/a/SKILL.md":                "x",
+			},
+			expectedKind:   SourceKindCollection,
+			expectedSkills: []string{"skills/a"},
+		},
+		{
 			name:           "an unreadable marketplace file is ignored",
 			files:          map[string]string{".claude-plugin/marketplace.json": `not json`, "skills/a/SKILL.md": "x"},
 			expectedKind:   SourceKindCollection,
