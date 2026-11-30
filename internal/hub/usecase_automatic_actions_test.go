@@ -264,6 +264,24 @@ func TestLibraryUseCase_AutomaticActionsAnAssistantCannotRun(t *testing.T) {
 		assert.Equal(t, "{not json", readFile(t, env.path(".claude/settings.json")))
 		assert.Equal(t, filepath.Join(env.library, "sdd-skills/skills/clarify"), linkTarget(t, env.path(".claude/skills/clarify")))
 		assert.Len(t, containing(report.Notes, "will not run in Claude Code", "cannot be read"), 1)
+		snapshot, err := env.reloaded(t).withAutomaticActions().useCase.Snapshot(context.Background())
+		require.NoError(t, err)
+		assert.Equal(t, []AutomaticActionStatusDto{{Assistant: provider.Claude, State: AutomaticActionsWillNotRun,
+			Reason: provider.ErrSettingsUnreadable.Error()}}, snapshot.Plugins[0].AutomaticActions, "the overview says so too")
+	})
+	t.Run("a settings file that cannot be written undoes the whole change", func(t *testing.T) {
+		env := newEnvironment(t, RegistryRecord{}).withAutomaticActions()
+		root := sddPluginWithHooks(t, env, reviewHooks)
+		writeTree(t, env.home, map[string]string{".claude/settings.json": "{}"})
+		require.NoError(t, os.Chmod(env.path(".claude/settings.json"), 0o444))
+		t.Cleanup(func() { _ = os.Chmod(env.path(".claude/settings.json"), 0o644) })
+
+		_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{sddAdmission(root, "clarify", provider.Claude)}})
+
+		assert.ErrorIs(t, err, ErrChangeFailed)
+		assert.False(t, exists(env.path(".claude/skills/clarify")), "the skill's connection is undone")
+		assert.False(t, exists(filepath.Join(env.library, "sdd-skills")), "the plugin folder is undone")
+		assert.Equal(t, "{}", readFile(t, env.path(".claude/settings.json")))
 	})
 }
 
