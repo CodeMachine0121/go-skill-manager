@@ -65,8 +65,8 @@ Oracle frozen before BUILD. Expected outcomes come from the PRD's `Then` lines.
 |----|-------|------|------------------|--------|
 | C41 | US-02 | `add` at a terminal, folder taken, answer `tools-bob` | kept under `tools-bob` | done |
 | C42 | US-02 | `add` without a terminal, folder taken | error names `--plugin-as`; nothing changed | done |
-| C43 | US-03 | `ls` with a skill missing a file | prints `red-green will not find …` | todo |
+| C43 | US-03 | `ls` with a skill missing a file | prints `red-green will not find …` | done |
 | C44 | US-05 | `regroup` declined | nothing changed; preview listed clarify | done |
-| C45 | US-03 | TUI overview, skill missing a file | row marked; details list the file | todo |
-| C46 | US-04 | TUI update changes view with a shared item | shows `shared files of sdd-skills will be updated` | todo |
-| C47 | US-02 | TUI import, folder taken | wizard asks for a folder name; answering imports under it | todo |
+| C45 | US-03 | TUI overview, skill missing a file | row marked; details list the file | done |
+| C46 | US-04 | TUI update changes view with a shared item | shows `shared files of sdd-skills will be updated` | done |
+| C47 | US-02 | TUI import, folder taken | wizard asks for a folder name; answering imports under it | done |

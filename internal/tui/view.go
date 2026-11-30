@@ -261,6 +261,9 @@ func (model Model) rowView(row rowVo, selected bool) []string {
 	for _, note := range row.row.Notes {
 		lines = append(lines, model.fill(edge.Render(marker)+warnStyle.Inherit(base).Render(fit("  ! "+note, model.width-1)), base))
 	}
+	for _, file := range row.row.MissingFiles {
+		lines = append(lines, model.fill(edge.Render(marker)+warnStyle.Inherit(base).Render(fit("  ! will not find "+file, model.width-1)), base))
+	}
 	return lines
 }
 
@@ -422,7 +425,7 @@ func (model Model) linesThrough(rows []rowVo, first, last int) int {
 	for index := first; index <= last; index++ {
 		count += len(model.sectionHeading(rows, index)) + 1
 		if index == model.cursor {
-			count += 2 + len(rows[index].row.Notes)
+			count += 2 + len(rows[index].row.Notes) + len(rows[index].row.MissingFiles)
 		}
 	}
 	return count

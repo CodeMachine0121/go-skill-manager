@@ -229,9 +229,16 @@ func (card updateModel) changeLines(width int) []string {
 	for index, change := range card.changes.items {
 		box := "   "
 		var text string
+		label := change.item.Skill
+		if change.item.Shared {
+			label = "shared files of " + label
+		}
 		switch change.item.Status {
 		case gitimport.StatusUpdated:
 			text, changing = toneStyles[toneSuccess].Render("will be updated"), true
+			if change.item.Shared {
+				text = toneStyles[toneSuccess].Render("will be updated: " + strings.Join(change.item.ChangedFiles, ", "))
+			}
 		case gitimport.StatusConflict:
 			box, changing = checkbox(change.overwrite), true
 			text = warnStyle.Render("you edited it · kept")
@@ -243,7 +250,7 @@ func (card updateModel) changeLines(width int) []string {
 		default:
 			text = mutedStyle.Render(change.item.Message)
 		}
-		lines = append(lines, ansi.Truncate(card.pointer(index)+box+" "+fit(change.item.Skill, 28)+text, width, "…"))
+		lines = append(lines, ansi.Truncate(card.pointer(index)+box+" "+fit(label, 28)+text, width, "…"))
 	}
 	if !changing {
 		lines = append(lines, "", mutedStyle.Render("Nothing would change"))

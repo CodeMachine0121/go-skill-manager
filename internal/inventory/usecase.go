@@ -103,6 +103,11 @@ func (useCase *InventoryUseCase) libraryRow(librarySkill hub.LibrarySkillDto, ow
 		if mentions := document.MentionedForeignTools(); len(mentions) > 0 {
 			row.Notes = append(row.Notes, "mentions tool names of one assistant: "+strings.Join(mentions, ", "))
 		}
+		if missing, err := skill.NewFolderDomain(librarySkill.Path).MissingFiles(); err != nil {
+			row.Notes = append(row.Notes, "its scripts cannot be read")
+		} else if len(missing) > 0 {
+			row.MissingFiles = missing
+		}
 	}
 	for _, assistant := range useCase.catalog.Assistants() {
 		_, ownedByItself := own[assistant][librarySkill.Name]

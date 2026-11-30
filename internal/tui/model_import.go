@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -46,6 +47,10 @@ type importModel struct {
 	problem string
 	// apply is set once the import is confirmed; the screen runs it.
 	apply func() (hub.ChangeReportDto, error)
+	// naming asks, in folder, for another plugin folder name when the plugin's own is taken; pluginAs is the answer.
+	naming   bool
+	folder   textinput.Model
+	pluginAs string
 }
 
 func newImportModel(columns []inventory.AssistantDto, width int) importModel {
@@ -54,11 +59,16 @@ func newImportModel(columns []inventory.AssistantDto, width int) importModel {
 	input.Placeholder = "owner/repo or https://github.com/owner/repo"
 	input.Prompt = "› "
 	input.Width = width - 8
+	folder := textinput.New()
+	folder.Cursor.SetMode(cursor.CursorStatic)
+	folder.Placeholder = "another folder name"
+	folder.Prompt = "› "
+	folder.Width = width - 8
 	assistants := []assistantChoiceVo{}
 	for _, column := range columns {
 		assistants = append(assistants, assistantChoiceVo{assistant: column})
 	}
-	return importModel{open: true, input: input, assistants: assistants}
+	return importModel{open: true, input: input, folder: folder, assistants: assistants}
 }
 
 // press moves the card along; Esc steps back, and on the first step closes the card.
@@ -70,6 +80,9 @@ func (wizard importModel) press(ctx context.Context, key tea.KeyMsg, useCase *gi
 		return wizard, nil
 	}
 	wizard.problem = ""
+	if wizard.naming {
+		return wizard.nameFolder(ctx, key, useCase)
+	}
 	if key.Type == tea.KeyEsc {
 		if wizard.step == stepRepository {
 			wizard.open = false
@@ -199,16 +212,43 @@ func (wizard importModel) chooseAssistants(ctx context.Context, key tea.KeyMsg, 
 			wizard.assistants[wizard.cursor].chosen = !wizard.assistants[wizard.cursor].chosen
 		}
 	case "enter":
-		request := wizard.request()
-		request.DryRun = true
-		wizard.step = stepReview
-		wizard.waiting = "Planning…"
-		return wizard, func() tea.Msg {
-			report, err := useCase.Import(ctx, request)
-			return importPlannedMsg{report: report, err: err}
-		}
+		return wizard.planned(ctx, useCase)
 	}
 	return wizard, nil
+}
+
+// nameFolder reads another plugin folder name; Enter plans the import again with it, Esc goes back.
+func (wizard importModel) nameFolder(ctx context.Context, key tea.KeyMsg, useCase *gitimport.GitImportUseCase) (importModel, tea.Cmd) {
+	switch key.Type {
+	case tea.KeyEsc:
+		wizard.naming = false
+		wizard.folder.Blur()
+		return wizard, nil
+	case tea.KeyEnter:
+		folder := strings.TrimSpace(wizard.folder.Value())
+		if folder == "" {
+			wizard.problem = "Type a folder name first"
+			return wizard, nil
+		}
+		wizard.pluginAs, wizard.naming = folder, false
+		wizard.folder.Blur()
+		return wizard.planned(ctx, useCase)
+	}
+	var command tea.Cmd
+	wizard.folder, command = wizard.folder.Update(key)
+	return wizard, command
+}
+
+// planned asks for a preview of the import as chosen so far.
+func (wizard importModel) planned(ctx context.Context, useCase *gitimport.GitImportUseCase) (importModel, tea.Cmd) {
+	request := wizard.request()
+	request.DryRun = true
+	wizard.step = stepReview
+	wizard.waiting = "Planning…"
+	return wizard, func() tea.Msg {
+		report, err := useCase.Import(ctx, request)
+		return importPlannedMsg{report: report, err: err}
+	}
 }
 
 // receive takes in a downloaded repository or a previewed import; library tells which skills the hub has.
@@ -256,6 +296,10 @@ func (wizard importModel) receive(message tea.Msg, library []inventory.RowDto) i
 		if message.err != nil {
 			wizard.problem = message.err.Error()
 			wizard.step = stepAssistants
+			if errors.Is(message.err, hub.ErrPluginFolderTaken) {
+				wizard.naming = true
+				wizard.folder.Focus()
+			}
 			return wizard
 		}
 		wizard.plan = message.report
@@ -283,7 +327,7 @@ func (wizard importModel) refocused() importModel {
 }
 
 func (wizard importModel) request() gitimport.ImportRequest {
-	request := gitimport.ImportRequest{Preview: wizard.preview}
+	request := gitimport.ImportRequest{Preview: wizard.preview, PluginAs: wizard.pluginAs}
 	for _, item := range wizard.items {
 		if item.chosen {
 			request.Names = append(request.Names, item.item.Name)
@@ -314,20 +358,24 @@ func (wizard importModel) view(width int, spinner string, shortPath func(string)
 	}
 	lines := []string{titleStyle.Render("Import from a repository"), "", strings.Join(steps, faintStyle.Render(" ── ")), ""}
 	var keys [][2]string
-	switch wizard.step {
-	case stepRepository:
+	switch {
+	case wizard.step == stepRepository:
 		lines = append(lines, wizard.input.View(), "", mutedStyle.Render("owner/repo, a GitHub address, or any git address such as file:///path"))
 		keys = [][2]string{{"enter", "download"}, {"esc", "close"}}
-	case stepPlugins:
+	case wizard.step == stepPlugins:
 		lines = append(lines, wizard.pluginLines(width)...)
 		keys = [][2]string{{"space", "choose"}, {"a", "all"}, {"n", "none"}, {"enter", "download"}, {"esc", "back"}}
 		if wizard.undownloaded != nil {
 			keys = [][2]string{{"s", "skip them"}, {"c", "cancel import"}}
 		}
-	case stepSkills:
+	case wizard.step == stepSkills:
 		lines = append(lines, wizard.skillLines(width)...)
 		keys = [][2]string{{"space", "choose"}, {"a", "all"}, {"n", "none"}, {"enter", "next"}, {"esc", "back"}}
-	case stepAssistants:
+	case wizard.step == stepAssistants && wizard.naming:
+		lines = append(lines, "The library already uses this plugin's folder name for something else.",
+			"Keep this plugin's skills in folder:", "", wizard.folder.View())
+		keys = [][2]string{{"enter", "review"}, {"esc", "back"}}
+	case wizard.step == stepAssistants:
 		lines = append(lines, "Link the imported skills to:", "")
 		for index, choice := range wizard.assistants {
 			lines = append(lines, wizard.pointer(index)+checkbox(choice.chosen)+" "+choice.assistant.DisplayName)
