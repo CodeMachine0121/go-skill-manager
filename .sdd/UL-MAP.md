@@ -3,7 +3,7 @@
 **Project:** skillmgr (Skill Manager)
 **Bounded Context:** Personal AI-assistant skill management
 **Maintainer:** CodeMachine0121
-**Last Updated:** 2026-11-28
+**Last Updated:** 2026-11-30
 
 ---
 
@@ -20,6 +20,8 @@
 | Assistant's own skill | unmanaged / native | own | A skill an assistant has that the library does not hold. Never removed by the tool. | Confirmed |
 | Connection | managed link | — | What lets an assistant use a library skill. Only connections the tool created may be removed. | Confirmed |
 | Assistant bundle | plugin | plugin | A package for an assistant that may contain skills, slash commands, hooks, tool-server settings and helper agents. Only skills and slash commands are taken. | Confirmed |
+| Bundle catalogue | marketplace (`marketplace.json`) | marketplace | A list of assistant bundles kept in a repository. Each listed bundle may live in that repository or in another one (any repository, or one folder of it, optionally fixed to a version). The developer chooses bundles first, then skills. A catalogue listed inside another catalogue is not followed. | Confirmed |
+| Bundle place | plugin source | from | Where a catalogue says a bundle lives: inside the catalogue's repository, or in another repository. A place that is not a repository is listed as not supported. | Confirmed |
 | Slash command | command | slash command | A typed shortcut inside a bundle. Turned into a generated skill named `<bundle>--<command>`. | Confirmed |
 | Skill name | `name` | name | Lowercase letters, digits and hyphens; must match the skill's folder name; unique in the library. | Confirmed |
 | Skill origin | origin | from | Where a skill came from: an assistant, a folder on the computer, a GitHub repository, or a slash command. Needed to return or refresh it. | Confirmed |
@@ -34,10 +36,11 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Take in a skill | adopt (`skillmgr add <name\|path>`) | Developer names or picks a skill, or gives a folder | Skill enters the library (moved, referenced or copied); its assistant keeps it | Standalone folders are moved; project / bundle skills are referenced |
 | Import from GitHub | import (`skillmgr add <owner/repo\|url>`) | Developer gives a repository | Chosen skills are copied into the library | Repository content is never run |
+| Choose bundles | marketplace plugin selection (`skillmgr add <catalogue> --plugins`) | Developer imports a bundle catalogue | Only the chosen bundles are downloaded and offered | Every catalogue; all ticked by default; a bundle that cannot be downloaded is asked about |
 | Give to an assistant | link (`skillmgr link`) | Developer chooses assistants | Assistant can use the library skill | Skipped if the assistant already has its own skill of that name |
 | Take away from an assistant | unlink (`skillmgr unlink`) | Developer chooses assistants | Assistant can no longer use it; library keeps it | |
 | Remove from library | remove (`skillmgr remove [--restore]`) | Developer removes a skill | All connections removed; owned skill deleted or returned to its origin | Linked skill's project is untouched |
-| Refresh | update (`skillmgr update`) | Developer refreshes GitHub skills | Library copy matches the repository unless the developer edited it | Developer's edits are kept by default |
+| Refresh | update (`skillmgr update`) | Developer refreshes GitHub skills | Library copy matches the repository unless the developer edited it | Developer's edits are kept by default; skills from a bundle catalogue follow the catalogue as it is now |
 | Repair | sync (`skillmgr sync`) | Developer asks to repair | Generated skills rebuilt, broken tool-made connections removed | |
 | Show overview | `skillmgr ls`, TUI | Developer asks | Nothing changes | |
 
