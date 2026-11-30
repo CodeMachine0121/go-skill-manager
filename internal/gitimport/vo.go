@@ -5,6 +5,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 )
 
 var (
@@ -143,6 +145,36 @@ func (place BundlePlaceVo) Version() string {
 		return ShortCommit(place.Ref)
 	}
 	return place.Ref
+}
+
+// UpdateSourceVo is the update source a library skill belongs to.
+type UpdateSourceVo struct {
+	Key  string
+	Name string
+	From string
+}
+
+// NewUpdateSourceVo groups a library skill: a skill that came through a marketplace belongs to its plugin, any
+// other skill imported from a repository to that repository at its ref. Skills not imported from a repository
+// have no update source.
+func NewUpdateSourceVo(librarySkill hub.LibrarySkillDto) (UpdateSourceVo, bool) {
+	origin := librarySkill.Origin
+	fromRepository := librarySkill.Kind == hub.KindOwned && origin.Type == hub.OriginRepository
+	generatedFromRepository := librarySkill.Kind == hub.KindGenerated && origin.Repository != ""
+	switch {
+	case !fromRepository && !generatedFromRepository:
+		return UpdateSourceVo{}, false
+	case origin.Marketplace != "":
+		return UpdateSourceVo{
+			Key:  "marketplace " + origin.Marketplace + "#" + origin.MarketplaceReference + "#" + origin.Bundle,
+			Name: origin.Bundle, From: NewBundlePlaceVo(origin.Marketplace, "", "").Reference().DisplayName(),
+		}, true
+	}
+	name := NewBundlePlaceVo(origin.Repository, "", "").Reference().DisplayName()
+	if origin.Reference != "" {
+		name += " @ " + origin.Reference
+	}
+	return UpdateSourceVo{Key: "repository " + origin.Repository + "#" + origin.Reference, Name: name}, true
 }
 
 // PlaceChangeKind is how a marketplace changed a plugin's place since a skill was imported from it.

@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/CodeMachine0121/go-skill-manager/internal/adoption"
 	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
@@ -21,16 +23,20 @@ type GitImportUseCase struct {
 	git       iGitRepositoryProxy
 	library   *hub.LibraryUseCase
 	cacheRoot string
+	// downloading lets one operation at a time write the download cache, which marketplaces and plugins share.
+	downloading *sync.Mutex
 }
 
 // NewGitImportUseCase builds the use case; downloads are kept under cacheRoot.
 func NewGitImportUseCase(git iGitRepositoryProxy, library *hub.LibraryUseCase, cacheRoot string) *GitImportUseCase {
-	return &GitImportUseCase{git: git, library: library, cacheRoot: cacheRoot}
+	return &GitImportUseCase{git: git, library: library, cacheRoot: cacheRoot, downloading: new(sync.Mutex)}
 }
 
 // Fetch downloads the repository and reports the skills and slash commands it offers. A repository with
 // nothing to offer is not kept.
 func (useCase *GitImportUseCase) Fetch(ctx context.Context, request FetchRequest) (ImportPreviewDto, error) {
+	useCase.downloading.Lock()
+	defer useCase.downloading.Unlock()
 	reference, err := NewReferenceVo(request.Reference)
 	if err != nil {
 		return ImportPreviewDto{}, err
@@ -112,6 +118,8 @@ func (useCase *GitImportUseCase) Import(ctx context.Context, request ImportReque
 // Refresh brings imported skills up to date with their repositories. A skill the developer edited in the library
 // is kept, overwritten or reported as a conflict, according to the request's policy.
 func (useCase *GitImportUseCase) Refresh(ctx context.Context, request RefreshRequest) (RefreshReportDto, error) {
+	useCase.downloading.Lock()
+	defer useCase.downloading.Unlock()
 	snapshot, err := useCase.library.Snapshot(ctx)
 	if err != nil {
 		return RefreshReportDto{}, err
@@ -121,12 +129,9 @@ func (useCase *GitImportUseCase) Refresh(ctx context.Context, request RefreshReq
 	marketplaces := map[string][]hub.LibrarySkillDto{}
 	marketplaceOrder := []string{}
 	for _, librarySkill := range snapshot.Skills {
-		fromRepository := librarySkill.Kind == hub.KindOwned && librarySkill.Origin.Type == hub.OriginRepository
-		generatedFromRepository := librarySkill.Kind == hub.KindGenerated && librarySkill.Origin.Repository != ""
-		if !fromRepository && !generatedFromRepository {
-			continue
-		}
-		if request.Skill != "" && librarySkill.Name != request.Skill {
+		source, imported := NewUpdateSourceVo(librarySkill)
+		if !imported || (request.Skill != "" && librarySkill.Name != request.Skill) ||
+			(len(request.Sources) > 0 && !slices.Contains(request.Sources, source.Key)) {
 			continue
 		}
 		if marketplace := librarySkill.Origin.Marketplace; marketplace != "" {
@@ -143,8 +148,8 @@ func (useCase *GitImportUseCase) Refresh(ctx context.Context, request RefreshReq
 		}
 		groups[key] = append(groups[key], librarySkill)
 	}
-	if request.Skill != "" && len(order) == 0 && len(marketplaceOrder) == 0 {
-		return RefreshReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNotImported)
+	if (request.Skill != "" || len(request.Sources) > 0) && len(order) == 0 && len(marketplaceOrder) == 0 {
+		return RefreshReportDto{}, fmt.Errorf("%s: %w", strings.TrimSpace(request.Skill+" "+strings.Join(request.Sources, ", ")), ErrNotImported)
 	}
 	report := RefreshReportDto{}
 	for _, key := range marketplaceOrder {
@@ -172,7 +177,7 @@ func (useCase *GitImportUseCase) refreshRepository(ctx context.Context, skills [
 	commit, cloneErr := useCase.clone(ctx, origin.Repository, origin.Reference, directory)
 	items := []RefreshItemDto{}
 	for _, librarySkill := range skills {
-		item, err := useCase.refreshSkill(ctx, librarySkill, directory, commit, cloneErr, request)
+		item, err := useCase.refreshSkill(ctx, librarySkill, directory, commit, cloneErr, false, request)
 		if err != nil {
 			return items, err
 		}
@@ -181,28 +186,39 @@ func (useCase *GitImportUseCase) refreshRepository(ctx context.Context, skills [
 	return items, nil
 }
 
+// refreshSkill brings one skill up to date with its download. A skill whose place did not move and whose upstream
+// content is what the library last wrote is up to date even when the commit moved on.
 func (useCase *GitImportUseCase) refreshSkill(ctx context.Context, librarySkill hub.LibrarySkillDto, directory, commit string,
-	cloneErr error, request RefreshRequest) (RefreshItemDto, error) {
+	cloneErr error, moved bool, request RefreshRequest) (RefreshItemDto, error) {
 	name := librarySkill.Name
 	origin := librarySkill.Origin
+	upToDate := RefreshItemDto{Skill: name, Status: StatusUpToDate, Message: name + " is up to date"}
 	switch {
 	case cloneErr != nil:
 		return RefreshItemDto{Skill: name, Status: StatusUnreachable, Message: fmt.Sprintf("%s: %v", name, cloneErr)}, nil
-	case commit == origin.Commit:
-		return RefreshItemDto{Skill: name, Status: StatusUpToDate, Message: name + " is up to date"}, nil
+	case commit == origin.Commit && !moved:
+		return upToDate, nil
 	}
 	if librarySkill.Kind == hub.KindGenerated {
+		if command, err := skill.NewCommandFileDomain(origin.Path); err == nil && !moved && command.Fingerprint() == origin.SourceHash {
+			return upToDate, nil
+		}
 		return useCase.refreshGenerated(ctx, librarySkill, commit, request)
 	}
 	upstream := filepath.Join(directory, filepath.FromSlash(origin.Subpath))
 	if _, err := os.Stat(filepath.Join(upstream, skill.DocumentFileName)); errors.Is(err, fs.ErrNotExist) {
 		return RefreshItemDto{Skill: name, Status: StatusMissingUpstream, Message: name + " no longer exists in the repository; the library copy is kept"}, nil
 	}
+	if libraryName, err := skill.NewNameVo(name); err == nil && !moved {
+		if upstreamHash, err := skill.NewFolderDomain(upstream).ContentHashAs(libraryName); err == nil && upstreamHash == origin.ContentHash {
+			return upToDate, nil
+		}
+	}
 	current, err := skill.NewFolderDomain(librarySkill.Path).ContentHash()
 	if err != nil {
 		return RefreshItemDto{}, err
 	}
-	if current != origin.ContentHash && request.Policy != PolicyOverwrite {
+	if current != origin.ContentHash && request.Policy != PolicyOverwrite && !slices.Contains(request.Overwrite, name) {
 		changed, err := skill.NewFolderDomain(librarySkill.Path).ChangedFiles(skill.NewFolderDomain(upstream))
 		if err != nil {
 			return RefreshItemDto{}, err
