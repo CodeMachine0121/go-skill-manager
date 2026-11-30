@@ -351,7 +351,7 @@ func TestGitImportUseCase_RefreshErrors(t *testing.T) {
 	env = newEnvironment(t)
 	importOne(t, env, collection())
 	require.NoError(t, os.RemoveAll(filepath.Join(env.library, "react-best-practices")))
-	env.serves(t, "", commitTwo, collection())
+	env.serves(t, "", commitTwo, map[string]string{"skills/react-best-practices/SKILL.md": skillFile("react-best-practices", "React v2")})
 	_, hashErr := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 
 	assert.Error(t, loadErr)

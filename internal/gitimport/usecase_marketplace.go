@@ -16,6 +16,8 @@ import (
 // and slash commands. A plugin that cannot be downloaded is reported in Unreachable and one that is another
 // marketplace in Notices; deciding whether to go on without them is left to the caller.
 func (useCase *GitImportUseCase) ChooseBundles(ctx context.Context, request BundleChoiceRequest) (ImportPreviewDto, error) {
+	useCase.downloading.Lock()
+	defer useCase.downloading.Unlock()
 	preview := request.Preview
 	marketplace, found := skill.NewSourceTreeDomain(preview.Root).Marketplace()
 	if !found {
@@ -191,7 +193,7 @@ func (useCase *GitImportUseCase) refreshMarketplace(ctx context.Context, skills 
 		}
 		followed := librarySkill
 		followed.Origin = domain.Follow(librarySkill.Origin, change)
-		item, err := useCase.refreshSkill(ctx, followed, download.directory, download.commit, downloadErr, request)
+		item, err := useCase.refreshSkill(ctx, followed, download.directory, download.commit, downloadErr, change.Kind != PlaceSame, request)
 		if err != nil {
 			return err
 		}

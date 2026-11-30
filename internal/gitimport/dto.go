@@ -91,9 +91,43 @@ type ImportRequest struct {
 // RefreshRequest refreshes skills imported from repositories.
 type RefreshRequest struct {
 	// Skill limits the refresh to one skill; empty refreshes every imported skill.
-	Skill  string
-	Policy EditPolicy
-	DryRun bool
+	Skill string
+	// Sources limits the refresh to the skills of these update sources (by key); empty means every source.
+	Sources []string
+	Policy  EditPolicy
+	// Overwrite names edited skills to replace with the repository's version whatever the policy.
+	Overwrite []string
+	DryRun    bool
+}
+
+// UpdateSourceDto is a group of imported skills the developer updates together: a marketplace plugin, or any
+// other repository.
+type UpdateSourceDto struct {
+	Key  string
+	Name string
+	// From names the marketplace a plugin was listed in; empty for a repository.
+	From   string
+	Skills []string
+}
+
+// SourceMark is what an update check found for one update source.
+type SourceMark string
+
+// Source marks.
+const (
+	MarkUpdateAvailable SourceMark = "update available"
+	MarkUpToDate        SourceMark = "up to date"
+	MarkUnreachable     SourceMark = "unreachable"
+	MarkNoLongerListed  SourceMark = "no longer listed"
+)
+
+// SourceCheckDto is the outcome of checking one update source without changing anything.
+type SourceCheckDto struct {
+	Mark SourceMark
+	// Reason explains an unreachable source, or says where a moved plugin went.
+	Reason  string
+	Items   []RefreshItemDto
+	Notices []string
 }
 
 // RefreshItemDto is the outcome for one skill.
