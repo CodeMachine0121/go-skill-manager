@@ -198,8 +198,19 @@ func TestNewPluginIdentityVo(t *testing.T) {
 			found:    true,
 		},
 		{
-			name:  "a skill held alone from a plugin no longer installed belongs to no plugin",
-			skill: hub.LibrarySkillDto{Kind: hub.KindOwned, Origin: hub.OriginVo{Type: hub.OriginBundle, Assistant: "claude", Path: filepath.Join(disk, "gone/skills/setup")}},
+			name: "a skill held alone from a plugin no longer installed stays in the plugin its origin records",
+			skill: hub.LibrarySkillDto{Kind: hub.KindOwned,
+				Origin: hub.OriginVo{Type: hub.OriginBundle, Assistant: "claude", Path: filepath.Join(disk, "gone/skills/setup"), Bundle: "tools"}},
+			expected: installedTools,
+			found:    true,
+		},
+		{
+			name: "the plugin an origin records wins over the plugin installed there now",
+			skill: hub.LibrarySkillDto{Kind: hub.KindOwned,
+				Origin: hub.OriginVo{Type: hub.OriginBundle, Assistant: "claude", Path: filepath.Join(installed, "skills/setup"), Bundle: "toolkit"}},
+			expected: PluginIdentityVo{Key: "installed claude toolkit", Name: "toolkit", From: "installed in Claude Code",
+				NotUpdatableReason: "toolkit came from a plugin an assistant installed; update it in that assistant"},
+			found: true,
 		},
 		{
 			name: "a skill linked in from a project folder that is a plugin belongs to that plugin",

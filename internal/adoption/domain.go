@@ -68,6 +68,7 @@ func (domain CandidateDomain) placed(assistants []provider.Assistant, as string)
 			if err != nil {
 				return hub.AdmissionVo{}, err
 			}
+			admission.Origin.Bundle = bundle.Name
 			admission.Plugin = &hub.PluginPlacementVo{Folder: bundle.Name, Source: "installed " + string(candidate.Assistant) + " " + bundle.Name,
 				Root: bundle.Root, Place: place.Place, SkillFolders: place.SkillFolders, DisplayRoot: bundle.Root}
 		}

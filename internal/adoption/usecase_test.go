@@ -325,6 +325,7 @@ func TestAdoptionUseCase_InstalledPluginSkillIsKeptInItsPluginFolder(t *testing.
 	assert.True(t, exists(filepath.Join(installed, "scripts/helper.sh")), "the installed plugin is unchanged")
 	assert.Empty(t, report.Notes)
 	assert.Equal(t, "installed claude tdd", env.saved(t).Plugins["tdd"].Source)
+	assert.Equal(t, "tdd", env.saved(t).Skills["red-green"].Origin.Bundle, "the plugin it came from is recorded with it")
 }
 
 func TestAdoptionUseCase_InstalledPluginSkillUnderAnotherFolderName(t *testing.T) {

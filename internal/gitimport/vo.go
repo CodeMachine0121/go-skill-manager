@@ -219,7 +219,12 @@ func NewPluginIdentityVo(librarySkill hub.LibrarySkillDto) (PluginIdentityVo, bo
 		return PluginIdentityVo{Key: source.PluginSource, Name: name, From: from, UpdateSource: source.Key}, true
 	}
 	if origin.Type == hub.OriginBundle {
+		// The plugin recorded when the skill was taken in; skills taken in before it was recorded fall back to the
+		// plugin still installed where they came from.
 		name := librarySkill.Plugin
+		if name == "" {
+			name = origin.Bundle
+		}
 		if bundle, found := skill.NewFolderDomain(origin.Path).EnclosingBundle(); name == "" && found {
 			name = bundle.Name
 		}
