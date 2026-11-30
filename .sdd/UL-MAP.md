@@ -29,6 +29,10 @@
 | Skill origin | origin | from | Where a skill came from: an assistant, a folder on the computer, a GitHub repository, or a slash command. Needed to return or refresh it. | Confirmed |
 | Overview | inventory, `ls` | overview | Every library skill × every assistant, plus assistants' own skills not yet in the library. | Confirmed |
 | Preview | plan, `--dry-run` | preview | The list of changes shown before anything is changed. | Confirmed |
+| Plugin folder | group folder (`~/.skills/<plugin>/`) | plugin folder | The library folder that keeps every chosen skill of one plugin (catalogue plugin, plain repository or installed plugin) with the plugin's shared files, laid out as in the plugin. Named after the plugin (or repository); a name used by another source or a skill held alone needs another name. Removed with its last skill. | Confirmed |
+| Shared files | plugin files outside every skill folder | shared files | Files of a plugin that belong to no skill (helper scripts, hooks, slash commands). Kept and updated with the plugin's skills, never run; edited ones are kept by default. | Confirmed |
+| Missing file | unresolved script reference | will not find … | A file a skill's script reaches for that is neither in the skill's folder nor in its kept plugin. Reported, never blocking. | Confirmed |
+| Skill held alone | flat library skill | — | A library skill kept in its own folder directly in the library, as every skill was before plugin folders. | Confirmed |
 
 ---
 
@@ -44,6 +48,7 @@
 | Remove from library | remove (`skillmgr remove [--restore]`) | Developer removes a skill | All connections removed; owned skill deleted or returned to its origin | Linked skill's project is untouched |
 | Refresh | update (`skillmgr update`) | Developer refreshes GitHub skills | Library copy matches the repository unless the developer edited it | Developer's edits are kept by default; skills from a bundle catalogue follow the catalogue as it is now |
 | Update from the screen | `U` on the interactive screen | Developer presses U, ticks update sources, confirms | Chosen sources' skills match their repositories; edited skills kept unless ticked | Preview first; newer sources start ticked |
+| Regroup | `skillmgr regroup` | Developer runs it | Skills held alone that came from a plugin move into their plugin folder with its shared files | Preview first; edits kept; unreachable sources skipped |
 | Repair | sync (`skillmgr sync`) | Developer asks to repair | Generated skills rebuilt, broken tool-made connections removed | |
 | Show overview | `skillmgr ls`, TUI | Developer asks | Nothing changes | |
 
