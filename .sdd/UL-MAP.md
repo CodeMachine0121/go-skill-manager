@@ -35,6 +35,8 @@
 | Skill held alone | flat library skill | — | A library skill kept in its own folder directly in the library, as every skill was before plugin folders. | Confirmed |
 | Automatic action | hook (`hooks/hooks.json`, assistant hook settings) | automatic action | A command a plugin asks an assistant to run on its own at a set moment (after a tool runs, before a reply…). Authors describe it once in Claude Code's form; the library sets each assistant up in its own form, at the developer-wide level only. Present in an assistant while one of the plugin's skills is given to it, unless the assistant runs the plugin through its own installation. | Confirmed |
 | Will not run | unsupported hook | will not run: <reason> | An automatic action an assistant cannot run (no such moment, unreadable settings). The skill is still given; the reason is shown in the preview and the overview. | Confirmed |
+| Plugin in the library | plugin group (plugin folder, or origin bundle / repository of skills held alone) | plugin | Every library skill that came from one plugin, kept in its plugin folder or held alone, including skills made from its slash commands. Removed, given, taken away or updated as a whole from the plugin card or with `--plugin`. | Confirmed |
+| Plugin card | TUI plugin view (`p`) | plugins | The card listing the library's plugins with their skills, source, per-assistant counts and automatic-action state; where a plugin is removed, given, taken away or updated. | Confirmed |
 
 ---
 
