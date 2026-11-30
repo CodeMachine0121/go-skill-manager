@@ -40,7 +40,7 @@ func TestNewPluginsDomain(t *testing.T) {
 	plugins := NewPluginsDomain(snapshot, everyAssistant).ToDtos()
 
 	require.Len(t, plugins, 2, "notes came from an assistant and belongs to no plugin; plugins are listed by name")
-	assert.Equal(t, PluginDto{Key: "repository " + kitRepository + "##", Name: "kit", From: "team/kit", Skills: []string{"zeta"},
+	assert.Equal(t, PluginDto{Key: "repository " + kitRepository + "##", Name: "kit", From: "team/kit", Repository: "team/kit", Skills: []string{"zeta"},
 		HeldAlone: []string{"zeta"}, Given: map[provider.Assistant]int{provider.Claude: 0, provider.Codex: 0, provider.Antigravity: 0},
 		UpdateSource: "repository " + kitRepository + "#"}, plugins[0])
 	assert.Equal(t, PluginDto{Key: sddKey, Name: "my-sdd", From: "alice/market", Folder: "my-sdd", Skills: []string{"brief", "clarify"},
@@ -61,6 +61,8 @@ func TestPluginsDomain_Named(t *testing.T) {
 	}{
 		{name: "by name", plugin: "sdd-skills", expected: []string{"clarify"}},
 		{name: "by key", plugin: "repository https://github.com/carol/drafts.git##", expected: []string{"plan"}},
+		{name: "a repository plugin by owner/repo, as the card shows it", plugin: "carol/drafts", expected: []string{"plan"}},
+		{name: "a repository plugin by its short name", plugin: "drafts", expected: []string{"plan"}},
 		{name: "a name no plugin has", plugin: "ghost", expectedError: hub.ErrUnknownPlugin, message: "ghost is not a plugin in the library"},
 	}
 	for _, testCase := range tests {
@@ -88,4 +90,19 @@ func TestPluginsDomain_Named(t *testing.T) {
 		assert.ErrorContains(t, err, `"`+sddKey+`" (from alice/market)`)
 		assert.ErrorContains(t, err, `"marketplace https://github.com/dave/market.git##sdd-skills" (from dave/market)`)
 	})
+}
+
+func TestPluginsDomain_NamedByOwnerAndRepository(t *testing.T) {
+	kit := func(owner string) hub.LibrarySkillDto {
+		return hub.LibrarySkillDto{Name: owner + "-review", Kind: hub.KindOwned,
+			Origin: hub.OriginVo{Type: hub.OriginRepository, Repository: "https://github.com/" + owner + "/kit.git"}}
+	}
+	domain := NewPluginsDomain(hub.LibrarySnapshotDto{Skills: []hub.LibrarySkillDto{kit("team"), kit("other")}}, everyAssistant)
+
+	team, err := domain.Named("team/kit")
+	require.NoError(t, err)
+	_, shortErr := domain.Named("kit")
+
+	assert.Equal(t, []string{"team-review"}, team.Skills)
+	assert.ErrorIs(t, shortErr, hub.ErrAmbiguousPlugin, "the short name two repositories share names neither")
 }

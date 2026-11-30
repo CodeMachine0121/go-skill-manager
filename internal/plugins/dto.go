@@ -11,6 +11,8 @@ type PluginDto struct {
 	Key  string
 	Name string
 	From string
+	// Repository is "owner/repo" for a plugin that is a plain repository, another name people may use for it.
+	Repository string
 	// Folder is the plugin folder its skills are kept in; empty when every skill is held alone.
 	Folder string
 	Skills []string

@@ -33,7 +33,7 @@ func NewPluginsDomain(snapshot hub.LibrarySnapshotDto, assistants []provider.Ass
 			for _, assistant := range assistants {
 				given[assistant] = 0
 			}
-			plugins = append(plugins, PluginDto{Key: identity.Key, Name: identity.Name, From: identity.From, Given: given,
+			plugins = append(plugins, PluginDto{Key: identity.Key, Name: identity.Name, From: identity.From, Repository: identity.Repository, Given: given,
 				UpdateSource: identity.UpdateSource, NotUpdatableReason: identity.NotUpdatableReason})
 		}
 		plugin := &plugins[position]
@@ -65,14 +65,14 @@ func (domain PluginsDomain) ToDtos() []PluginDto {
 	return domain.plugins
 }
 
-// Named finds the plugin called name, or whose key is name. A name no plugin has, or several have, is refused.
+// Named finds the plugin called name — by its name, or for a plain repository by "owner/repo" — or whose key is name. A name no plugin has, or several have, is refused.
 func (domain PluginsDomain) Named(name string) (PluginDto, error) {
 	found := []PluginDto{}
 	for _, plugin := range domain.plugins {
 		if plugin.Key == name {
 			return plugin, nil
 		}
-		if plugin.Name == name {
+		if plugin.Name == name || (plugin.Repository != "" && plugin.Repository == name) {
 			found = append(found, plugin)
 		}
 	}

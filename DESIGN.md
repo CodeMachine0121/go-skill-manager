@@ -390,7 +390,7 @@ skillmgr sync                         # regenerate commands, repair broken links
 skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin folders
 ```
 
-**`--plugin`**：以 plugin 名稱（plugin 資料夾名稱，或單獨存放 skill 的 plugin 名稱）取代 skill 名稱；同時指定 skill 與 plugin 會被拒絕（`name a skill or a plugin, not both`），不認得的名稱回報 `<name> is not a plugin in the library`，兩個 plugin 同名時列出兩者與來源，請改用其 key。`--restore` 只能用於單一 skill。
+**`--plugin`**：以 plugin 名稱（plugin 資料夾名稱，或單獨存放 skill 的 plugin 名稱；一般 repository 也可用卡片上顯示的 `owner/repo`，如 `team/kit`）取代 skill 名稱；同時指定 skill 與 plugin 會被拒絕（`name a skill or a plugin, not both`），不認得的名稱回報 `<name> is not a plugin in the library`，兩個 plugin 同名時列出兩者與來源，請改用其 key。`--restore` 只能用於單一 skill。
 
 **同名衝突**：Hub 已有同名 skill 時，詢問「改名（`--as`）/ 略過 / 覆蓋（僅限 owned 且來源相同）」。
 

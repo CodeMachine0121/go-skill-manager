@@ -194,6 +194,9 @@ type PluginIdentityVo struct {
 	Name string
 	// From says where the plugin came from, for people.
 	From string
+	// Repository is "owner/repo" for a plugin that is a plain repository, which people may call it by as well;
+	// empty for any other plugin.
+	Repository string
 	// UpdateSource is the update source that updates the plugin; empty when it cannot be updated from a repository,
 	// and NotUpdatableReason then says why.
 	UpdateSource       string
@@ -208,15 +211,15 @@ type PluginIdentityVo struct {
 func NewPluginIdentityVo(librarySkill hub.LibrarySkillDto) (PluginIdentityVo, bool) {
 	origin := librarySkill.Origin
 	if source, imported := NewUpdateSourceVo(librarySkill); imported {
-		from := source.From
-		if from == "" {
-			from = source.Name
+		identity := PluginIdentityVo{Key: source.PluginSource, Name: source.Folder, From: source.From, UpdateSource: source.Key}
+		if source.From == "" {
+			identity.From = source.Name
+			identity.Repository = NewBundlePlaceVo(origin.Repository, "", "").Reference().DisplayName()
 		}
-		name := source.Folder
 		if librarySkill.Plugin != "" {
-			name = librarySkill.Plugin
+			identity.Name = librarySkill.Plugin
 		}
-		return PluginIdentityVo{Key: source.PluginSource, Name: name, From: from, UpdateSource: source.Key}, true
+		return identity, true
 	}
 	if origin.Type == hub.OriginBundle {
 		// The plugin recorded when the skill was taken in; skills taken in before it was recorded fall back to the

@@ -57,3 +57,16 @@ func TestApplication_PluginOnTheCommandLine(t *testing.T) {
 		assert.True(t, s.inLibrary("prd"))
 	})
 }
+
+func TestApplication_RepositoryPluginByOwnerAndRepository(t *testing.T) {
+	s := sddSession(t)
+
+	s.mustRun("", "link", "--plugin", "team/sdd-skills", "--to", "codex")
+	assert.True(t, s.exists(".agents/skills/clarify"))
+	s.mustRun("", "unlink", "--plugin", "team/sdd-skills", "--from", "codex")
+	assert.False(t, s.exists(".agents/skills/clarify"))
+	s.mustRun("", "remove", "--plugin", "team/sdd-skills", "--yes")
+
+	assert.False(t, s.inLibrary("clarify"))
+	assert.False(t, s.inLibrary("prd"))
+}
