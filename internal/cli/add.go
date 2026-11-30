@@ -30,6 +30,7 @@ type AddDependencies struct {
 type addOptions struct {
 	assistants []string
 	skills     []string
+	plugins    []string
 	as         string
 	from       string
 	ref        string
@@ -45,7 +46,8 @@ func NewAddCommand(dependencies AddDependencies) *cobra.Command {
 		Short: "Take in a skill an assistant already has, a local folder, or skills from a repository",
 		Long: "With a skill name, take in the skill an assistant already has.\n" +
 			"With a folder (written as ./dir, /path or ~/path), take in the skills and slash commands it holds (they stay where they are).\n" +
-			"With owner/repo or a repository address, download it and import the skills you choose.\n" +
+			"With owner/repo or a repository address, download it and import the skills you choose; for a marketplace,\n" +
+			"first choose its plugins, wherever each lives.\n" +
 			"With nothing, pick from the skills assistants have that the library does not hold yet.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
@@ -60,6 +62,7 @@ func NewAddCommand(dependencies AddDependencies) *cobra.Command {
 	flags := command.Flags()
 	flags.StringSliceVar(&options.assistants, "assistants", nil, "assistants to give the skills to: claude, codex, antigravity or all")
 	flags.StringSliceVar(&options.skills, "skills", nil, "names of the skills to take in from a folder or repository")
+	flags.StringSliceVar(&options.plugins, "plugins", nil, "names of the plugins to take from a marketplace")
 	flags.StringVar(&options.as, "as", "", "take the skill in under a different name")
 	flags.StringVar(&options.from, "from", "", "when several assistants have the named skill, take it from this one")
 	flags.StringVar(&options.ref, "ref", "", "branch or tag of the repository")
@@ -131,13 +134,25 @@ func (flow addFlow) addFromRepository(ctx context.Context, reference string) err
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(flow.out, "Downloaded %s @ %s: %s · %d skills · %d slash commands\n",
-		preview.Repository, gitimport.ShortCommit(preview.Commit), preview.Kind, len(preview.Skills), len(preview.Commands))
+	if preview.Kind != skill.SourceKindMarketplace && len(flow.options.plugins) > 0 {
+		return fmt.Errorf("%s: %w", preview.Repository, gitimport.ErrNotMarketplace)
+	}
+	if preview.Kind == skill.SourceKindMarketplace {
+		fmt.Fprintf(flow.out, "Downloaded %s @ %s: %s · %d plugins\n", preview.Repository, gitimport.ShortCommit(preview.Commit), preview.Kind, len(preview.Bundles))
+		preview, err = flow.chooseBundles(ctx, preview)
+		if err != nil || len(preview.Skills)+len(preview.Commands) == 0 {
+			return err
+		}
+		fmt.Fprintf(flow.out, "Chosen plugins: %d skills · %d slash commands\n", len(preview.Skills), len(preview.Commands))
+	} else {
+		fmt.Fprintf(flow.out, "Downloaded %s @ %s: %s · %d skills · %d slash commands\n",
+			preview.Repository, gitimport.ShortCommit(preview.Commit), preview.Kind, len(preview.Skills), len(preview.Commands))
+	}
 	names := []string{}
 	for _, importable := range append(append([]gitimport.ImportableDto{}, preview.Skills...), preview.Commands...) {
 		names = append(names, importable.Name)
 	}
-	chosen, err := flow.chooseNames("Skills to import:", names)
+	chosen, err := flow.chooseNames("Skills to import:", names, flow.options.skills)
 	if err != nil || len(chosen) == 0 {
 		if err == nil {
 			fmt.Fprintln(flow.out, "Nothing selected.")
@@ -184,7 +199,7 @@ func (flow addFlow) chooseCandidates(request adoption.ResolveRequest, candidates
 	if request.Path == "" && len(flow.options.skills) == 0 && !flow.dependencies.Prompter.Interactive() {
 		return nil, fmt.Errorf("name the skill to take in, or pass --skills: %w", terminal.ErrChoiceRequired)
 	}
-	chosen, err := flow.chooseNames("Skills to take in:", names)
+	chosen, err := flow.chooseNames("Skills to take in:", names, flow.options.skills)
 	if err != nil {
 		return nil, err
 	}
@@ -200,10 +215,11 @@ func (flow addFlow) chooseCandidates(request adoption.ResolveRequest, candidates
 	return picked, nil
 }
 
-// chooseNames picks from options: exactly --skills when given, otherwise by asking with everything ticked.
-func (flow addFlow) chooseNames(question string, options []string) ([]string, error) {
-	if len(flow.options.skills) > 0 {
-		return flow.options.skills, nil
+// chooseNames picks from options: exactly the names given on the command line, otherwise by asking with
+// everything ticked.
+func (flow addFlow) chooseNames(question string, options, given []string) ([]string, error) {
+	if len(given) > 0 {
+		return given, nil
 	}
 	ticked := make([]bool, len(options))
 	for index := range ticked {
@@ -220,6 +236,59 @@ func (flow addFlow) chooseNames(question string, options []string) ([]string, er
 		}
 	}
 	return chosen, nil
+}
+
+// chooseBundles picks a marketplace's plugins (by --plugins, by asking, or all), downloads them, and settles the
+// ones that could not be downloaded: skipped when the developer says so, otherwise the import is cancelled.
+func (flow addFlow) chooseBundles(ctx context.Context, preview gitimport.ImportPreviewDto) (gitimport.ImportPreviewDto, error) {
+	supported := []string{}
+	for _, bundle := range preview.Bundles {
+		if !bundle.Supported {
+			fmt.Fprintf(flow.out, "  %s: %s\n", bundle.Name, bundle.Reason)
+			continue
+		}
+		supported = append(supported, bundle.Name)
+	}
+	chosen, err := flow.chooseNames("Plugins to import:", supported, flow.options.plugins)
+	if err != nil || len(chosen) == 0 {
+		if err == nil {
+			fmt.Fprintln(flow.out, "Nothing selected.")
+		}
+		return gitimport.ImportPreviewDto{}, err
+	}
+	preview, err = flow.dependencies.GitImport.ChooseBundles(ctx, gitimport.BundleChoiceRequest{Preview: preview, Bundles: chosen})
+	if err != nil {
+		return gitimport.ImportPreviewDto{}, err
+	}
+	for _, notice := range preview.Notices {
+		fmt.Fprintln(flow.out, notice.Reason)
+	}
+	if len(preview.Unreachable) == 0 {
+		return preview, nil
+	}
+	problems := []string{}
+	skipped := []string{}
+	for _, problem := range preview.Unreachable {
+		problems = append(problems, fmt.Sprintf("%s could not be downloaded (%s)", problem.Bundle, problem.Reason))
+		skipped = append(skipped, problem.Bundle)
+	}
+	if !flow.dependencies.Prompter.Interactive() || flow.options.yes {
+		fmt.Fprintln(flow.out, "Import cancelled: "+strings.Join(problems, "; "))
+		return gitimport.ImportPreviewDto{}, gitimport.ErrImportCancelled
+	}
+	fmt.Fprintln(flow.out, strings.Join(problems, "\n"))
+	choice, err := flow.dependencies.Prompter.Select("Go on without them?", []string{"Skip " + strings.Join(skipped, ", "), "Cancel import"})
+	if err != nil {
+		return gitimport.ImportPreviewDto{}, err
+	}
+	if choice == 1 {
+		fmt.Fprintln(flow.out, "Import cancelled.")
+		return gitimport.ImportPreviewDto{}, gitimport.ErrImportCancelled
+	}
+	for _, bundle := range skipped {
+		fmt.Fprintf(flow.out, "%s was skipped: it could not be downloaded\n", bundle)
+	}
+	return preview, nil
 }
 
 func (flow addFlow) chooseAssistants(preselected []provider.Assistant) ([]provider.Assistant, error) {

@@ -31,6 +31,9 @@ func NewUpdateCommand(gitImport *GitImportUseCase, prompter *terminal.Prompter) 
 			if err != nil {
 				return err
 			}
+			for _, notice := range report.Notices {
+				fmt.Fprintln(command.OutOrStdout(), notice)
+			}
 			for _, item := range report.Items {
 				if item.Status != StatusConflict {
 					fmt.Fprintln(command.OutOrStdout(), item.Message)
