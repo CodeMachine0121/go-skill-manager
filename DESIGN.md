@@ -338,10 +338,32 @@ pdf                                ·       ●      ·
 | `d` | 移除 Hub skill（同 `remove`）：先選「刪除」（linked 只移出 Hub、保留原資料夾）或「搬回原 provider」（同 `--restore`），再顯示計畫，按 `y` 才執行 |
 | `g` | 匯入精靈：Repository → Skills（勾選，已在 Hub 的不可選）→ Assistants（勾選要連結的 provider）→ Review（dry-run 計畫）→ Enter 匯入 |
 | `U` | 更新 plugin：卡片列出所有更新來源（marketplace 的每個 plugin，或一般 repo 各一項）與狀態（update available / up to date / checking… / unreachable / no longer listed），有新版的預設勾選 → Enter 預覽每個 skill 的變化（改過的 skill 標「you edited it · kept」，預設保留，`space` 改成覆蓋，`d` 看哪些檔案不同）→ Enter 套用 |
+| `p` | Plugin 卡片：列出 library 持有 skill 的每個 plugin（見 §5.4），可整個 plugin 移除、給予 / 取回某個 provider、或更新 |
 | `/`、`f`、`esc` | 名稱篩選；循環「全部 / 需要注意 / 目前 provider 缺少的」；清除篩選 |
 | `?`、`r`、`q` | 按鍵說明卡、重新整理（並重新檢查更新）、離開 |
 
-確認、匯入精靈與說明都是浮在矩陣上方的置中卡片，背景淡化。
+確認、匯入精靈、更新、plugin 與說明都是浮在矩陣上方的置中卡片，背景淡化。
+
+### 5.4 Plugin 卡片
+
+**哪些 skill 屬於同一個 plugin**（唯一規則在 `gitimport.NewPluginIdentityVo`）：
+
+- 放在 plugin 資料夾裡的 skill 屬於該資料夾的 plugin，以資料夾名稱稱呼。
+- 單獨存放（held alone）的 skill 屬於它來源的 plugin：從 repository 匯入的歸 marketplace plugin 或該 repository；從 assistant 安裝的 plugin 取來的歸該 plugin。
+- Linked skill、由 slash command 產生的 skill，屬於包含它的 plugin 資料夾（有 plugin manifest 的資料夾）。
+- 從 assistant 收編、或來自不是 plugin 的資料夾的 skill，不屬於任何 plugin，不列出。
+
+**卡片內容**：每個 plugin 一列 —— 名稱、來源（marketplace、`owner/repo`、`installed in <assistant>` 或資料夾路徑）、skills（單獨存放的標 `(held alone)`）、每個 provider 有幾個（如 `Claude Code 2/2`、`Codex 0/2`）以及自動動作狀態。沒有 plugin 時顯示 `No plugins in the library — press g to import one`。
+
+| 按鍵 | 作用 |
+|---|---|
+| `↑↓`、`←→` | 選 plugin、選 provider |
+| `space` | 把 plugin 給選定的 provider（只連還沒有的 skill，provider 自己有同名 skill 的略過並說明）；該 provider 已有全部 skill 時改為取回 |
+| `d` | 移除整個 plugin：所有 skill（linked 只移出 Hub）、所有連結、plugin 資料夾與自動動作 |
+| `U` | 開啟更新卡片，只勾選這個 plugin；已知為最新或無法連線時直接告知；從 assistant 安裝的 plugin 告知要在該 assistant 更新 |
+| `esc` | 關閉卡片 |
+
+每個動作都是一次預覽、一次確認、全有或全無（`hub` 的 `RemoveSkills` / `ConnectSkills` / `DisconnectSkills`）。
 
 ---
 
@@ -358,12 +380,17 @@ skillmgr add [<name> | <path> | <owner/repo> | <github-url>]
 
 skillmgr link   <skill> --to   claude,codex,antigravity
 skillmgr unlink <skill> --from codex
+skillmgr link   --plugin <plugin> --to   codex    # every skill of a plugin, with its automatic actions
+skillmgr unlink --plugin <plugin> --from claude
 
 skillmgr remove <skill> [--restore]   # unlink everywhere; delete or move back
+skillmgr remove --plugin <plugin> [--yes] [--dry-run]   # every skill, the plugin folder and its automatic actions
 skillmgr update [<skill>]             # refresh GitHub-sourced skills (marketplace skills follow the marketplace)
 skillmgr sync                         # regenerate commands, repair broken links
 skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin folders
 ```
+
+**`--plugin`**：以 plugin 名稱（plugin 資料夾名稱，或單獨存放 skill 的 plugin 名稱）取代 skill 名稱；同時指定 skill 與 plugin 會被拒絕（`name a skill or a plugin, not both`），不認得的名稱回報 `<name> is not a plugin in the library`，兩個 plugin 同名時列出兩者與來源，請改用其 key。`--restore` 只能用於單一 skill。
 
 **同名衝突**：Hub 已有同名 skill 時，詢問「改名（`--as`）/ 略過 / 覆蓋（僅限 owned 且來源相同）」。
 
@@ -395,6 +422,7 @@ skill-manager/
 │   ├── adoption/            # name resolution, move-or-link rules, journal & rollback
 │   ├── gitimport/           # URL parsing, clone, detect, update; plugin commands → skill
 │   ├── inventory/           # `ls` matrix
+│   ├── plugins/             # library skills grouped by plugin; remove / give / take away a whole plugin
 │   ├── cli/                 # root cobra command
 │   ├── tui/                 # Bubble Tea matrix
 │   └── infrastructure/      # git proxy, registry repository
