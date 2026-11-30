@@ -1,0 +1,109 @@
+package gitimport
+
+import (
+	"path/filepath"
+
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
+	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
+)
+
+// MarketplaceDomain is a downloaded marketplace: its plugins, and where each lives relative to the marketplace's
+// own repository.
+type MarketplaceDomain struct {
+	marketplace skill.MarketplaceVo
+	self        ReferenceVo
+	directory   string
+}
+
+// NewMarketplaceDomain describes marketplace, which was downloaded from self into directory.
+func NewMarketplaceDomain(marketplace skill.MarketplaceVo, self ReferenceVo, directory string) MarketplaceDomain {
+	return MarketplaceDomain{marketplace: marketplace, self: self, directory: directory}
+}
+
+// Bundles is the plugin list people choose from.
+func (domain MarketplaceDomain) Bundles() []BundleChoiceDto {
+	choices := []BundleChoiceDto{}
+	for _, plugin := range domain.marketplace.Plugins {
+		choice := BundleChoiceDto{Name: plugin.Name, Description: plugin.Description}
+		place, supported := domain.Place(plugin.Name)
+		if supported {
+			choice.Supported = true
+			choice.Place = place.Describe()
+		} else {
+			choice.Reason = "not supported: " + plugin.Source.Reason
+		}
+		choices = append(choices, choice)
+	}
+	return choices
+}
+
+// Names lists every plugin, supported or not, in the marketplace's order.
+func (domain MarketplaceDomain) Names() []string {
+	names := []string{}
+	for _, plugin := range domain.marketplace.Plugins {
+		names = append(names, plugin.Name)
+	}
+	return names
+}
+
+// Place is where the named plugin is read from. A repository plugin that names the marketplace's own repository
+// (at its ref, or at no ref) is read from the marketplace's download. It reports false for a plugin that is not
+// listed or cannot be imported.
+func (domain MarketplaceDomain) Place(name string) (BundlePlaceVo, bool) {
+	for _, plugin := range domain.marketplace.Plugins {
+		if plugin.Name != name {
+			continue
+		}
+		source := plugin.Source
+		switch source.Kind {
+		case skill.PluginSourceLocal:
+			subpath, _ := filepath.Rel(domain.directory, source.Path)
+			return domain.inside(filepath.ToSlash(subpath)), true
+		case skill.PluginSourceRepository:
+			place := NewBundlePlaceVo(source.URL, source.Ref, source.Subpath)
+			if place.Reference().SameRepository(domain.self) && (source.Ref == "" || source.Ref == domain.self.Ref) {
+				return domain.inside(source.Subpath), true
+			}
+			return place, true
+		}
+		return BundlePlaceVo{}, false
+	}
+	return BundlePlaceVo{}, false
+}
+
+// inside is the place of a folder of the marketplace's own download.
+func (domain MarketplaceDomain) inside(subpath string) BundlePlaceVo {
+	if subpath == "." {
+		subpath = ""
+	}
+	place := NewBundlePlaceVo(domain.self.URL, domain.self.Ref, subpath)
+	place.Folder = filepath.Join(domain.directory, filepath.FromSlash(subpath))
+	return place
+}
+
+// Listed tells whether the marketplace lists the named plugin, supported or not.
+func (domain MarketplaceDomain) Listed(name string) bool {
+	for _, plugin := range domain.marketplace.Plugins {
+		if plugin.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// Compare says how the plugin a skill came from has changed in the marketplace since the skill was imported.
+func (domain MarketplaceDomain) Compare(origin hub.OriginVo) PlaceChangeVo {
+	place, found := domain.Place(origin.Bundle)
+	if !found {
+		return PlaceChangeVo{Kind: PlaceNotListed}
+	}
+	before := NewBundlePlaceVo(origin.Repository, origin.Reference, origin.BundlePath)
+	change := PlaceChangeVo{Kind: PlaceSame, Before: before, After: place}
+	switch {
+	case !place.Reference().SameRepository(before.Reference()) || place.Subpath != before.Subpath:
+		change.Kind = PlaceMoved
+	case place.Ref != before.Ref:
+		change.Kind = PlaceRepinned
+	}
+	return change
+}

@@ -48,6 +48,12 @@ func (useCase *GitImportUseCase) Fetch(ctx context.Context, request FetchRequest
 		_ = os.RemoveAll(directory)
 		return ImportPreviewDto{}, fmt.Errorf("%s/%s: %w", reference.DisplayName(), reference.Subpath, ErrSubpathNotFound)
 	}
+	if marketplace, found := skill.NewSourceTreeDomain(root).Marketplace(); found {
+		return ImportPreviewDto{
+			Repository: reference.DisplayName(), URL: reference.URL, Ref: reference.Ref, Commit: commit, Root: root,
+			Kind: skill.SourceKindMarketplace, Bundles: NewMarketplaceDomain(marketplace, reference, directory).Bundles(),
+		}, nil
+	}
 	inspection, err := skill.NewSourceTreeDomain(root).Inspect()
 	if err != nil {
 		_ = os.RemoveAll(directory)
@@ -58,7 +64,7 @@ func (useCase *GitImportUseCase) Fetch(ctx context.Context, request FetchRequest
 		return ImportPreviewDto{}, fmt.Errorf("%s (looked for: %s): %w", reference.DisplayName(), strings.Join(skill.SearchedLocations, "; "), ErrNoSkillsFound)
 	}
 	preview := ImportPreviewDto{
-		Repository: reference.DisplayName(), URL: reference.URL, Ref: reference.Ref, Commit: commit,
+		Repository: reference.DisplayName(), URL: reference.URL, Ref: reference.Ref, Commit: commit, Root: root,
 		Kind: inspection.Kind, Excluded: inspection.Excluded,
 	}
 	for _, found := range inspection.Skills {
@@ -85,6 +91,11 @@ func (useCase *GitImportUseCase) Import(ctx context.Context, request ImportReque
 		if len(chosen) > 0 && !chosen[importable.Name] {
 			continue
 		}
+		origin := hub.OriginVo{Repository: request.Preview.URL, Reference: request.Preview.Ref, Commit: request.Preview.Commit}
+		if source := importable.Source; source.Repository != "" {
+			origin = hub.OriginVo{Repository: source.Repository, Reference: source.Ref, Commit: source.Commit, Bundle: source.Bundle,
+				BundlePath: source.BundlePath, Marketplace: request.Preview.URL, MarketplaceReference: request.Preview.Ref}
+		}
 		if importable.Command {
 			admission, err := adoption.NewCandidateDomain(adoption.CandidateDto{
 				Name: importable.Name, Form: adoption.FormCommand, Path: importable.Path, Bundle: importable.Bundle,
@@ -92,18 +103,15 @@ func (useCase *GitImportUseCase) Import(ctx context.Context, request ImportReque
 			if err != nil {
 				return hub.ChangeReportDto{}, err
 			}
-			admission.Origin.Repository = request.Preview.URL
-			admission.Origin.Reference = request.Preview.Ref
-			admission.Origin.Commit = request.Preview.Commit
+			admission.Origin.Repository, admission.Origin.Reference, admission.Origin.Commit = origin.Repository, origin.Reference, origin.Commit
+			admission.Origin.BundlePath, admission.Origin.Marketplace, admission.Origin.MarketplaceReference =
+				origin.BundlePath, origin.Marketplace, origin.MarketplaceReference
 			admissions = append(admissions, admission)
 			continue
 		}
+		origin.Type, origin.Subpath = hub.OriginRepository, importable.RelativePath
 		admissions = append(admissions, hub.AdmissionVo{
-			Name: importable.Name, As: request.As, Source: importable.Path, Placement: hub.PlacementCopy, Assistants: request.Assistants,
-			Origin: hub.OriginVo{
-				Type: hub.OriginRepository, Repository: request.Preview.URL, Reference: request.Preview.Ref,
-				Subpath: importable.RelativePath, Commit: request.Preview.Commit,
-			},
+			Name: importable.Name, As: request.As, Source: importable.Path, Placement: hub.PlacementCopy, Assistants: request.Assistants, Origin: origin,
 		})
 	}
 	return useCase.library.Admit(ctx, hub.AdmitRequest{Skills: admissions, DryRun: request.DryRun})
