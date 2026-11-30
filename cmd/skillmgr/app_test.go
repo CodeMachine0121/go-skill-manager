@@ -79,7 +79,13 @@ func skillFile(name string) string {
 // repository creates a local git repository holding files and returns its file:// URL.
 func repository(t *testing.T, files map[string]string) string {
 	t.Helper()
-	work := filepath.Join(t.TempDir(), "team", "skills")
+	return repositoryNamed(t, "team/skills", files)
+}
+
+// repositoryNamed creates a local git repository called owner/name holding files and returns its file:// URL.
+func repositoryNamed(t *testing.T, name string, files map[string]string) string {
+	t.Helper()
+	work := filepath.Join(t.TempDir(), filepath.FromSlash(name))
 	for path, content := range files {
 		full := filepath.Join(work, path)
 		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
