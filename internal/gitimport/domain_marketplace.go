@@ -1,6 +1,7 @@
 package gitimport
 
 import (
+	"path"
 	"path/filepath"
 
 	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
@@ -60,15 +61,20 @@ func (domain MarketplaceDomain) Place(name string) (BundlePlaceVo, bool) {
 			subpath, _ := filepath.Rel(domain.directory, source.Path)
 			return domain.inside(filepath.ToSlash(subpath)), true
 		case skill.PluginSourceRepository:
-			place := NewBundlePlaceVo(source.URL, source.Ref, source.Subpath)
-			if place.Reference().SameRepository(domain.self) && (source.Ref == "" || source.Ref == domain.self.Ref) {
-				return domain.inside(source.Subpath), true
-			}
-			return place, true
+			return domain.resolve(NewBundlePlaceVo(source.URL, source.Ref, source.Subpath)), true
 		}
 		return BundlePlaceVo{}, false
 	}
 	return BundlePlaceVo{}, false
+}
+
+// resolve reads a repository place that names the marketplace's own repository (at its ref, or at no ref) from
+// the marketplace's download.
+func (domain MarketplaceDomain) resolve(place BundlePlaceVo) BundlePlaceVo {
+	if place.Reference().SameRepository(domain.self) && (place.Ref == "" || place.Ref == domain.self.Ref) {
+		return domain.inside(place.Subpath)
+	}
+	return place
 }
 
 // inside is the place of a folder of the marketplace's own download.
@@ -97,7 +103,7 @@ func (domain MarketplaceDomain) Compare(origin hub.OriginVo) PlaceChangeVo {
 	if !found {
 		return PlaceChangeVo{Kind: PlaceNotListed}
 	}
-	before := NewBundlePlaceVo(origin.Repository, origin.Reference, origin.BundlePath)
+	before := domain.resolve(NewBundlePlaceVo(origin.Repository, origin.Reference, origin.BundlePath))
 	change := PlaceChangeVo{Kind: PlaceSame, Before: before, After: place}
 	switch {
 	case !place.Reference().SameRepository(before.Reference()) || place.Subpath != before.Subpath:
@@ -106,4 +112,26 @@ func (domain MarketplaceDomain) Compare(origin hub.OriginVo) PlaceChangeVo {
 		change.Kind = PlaceRepinned
 	}
 	return change
+}
+
+// Follow rewrites a skill's origin to where its plugin lives now: the plugin's repository, ref and folder, the
+// skill's folder inside it, and for a generated skill the slash-command file in the new download.
+func (domain MarketplaceDomain) Follow(origin hub.OriginVo, change PlaceChangeVo) hub.OriginVo {
+	within, _ := filepath.Rel(filepath.FromSlash("/"+change.Before.Subpath), filepath.FromSlash("/"+origin.Subpath))
+	followed := origin
+	followed.Repository, followed.Reference, followed.BundlePath = change.After.URL, change.After.Ref, change.After.Subpath
+	followed.Subpath = path.Join(change.After.Subpath, filepath.ToSlash(within))
+	if origin.Path != "" {
+		command, _ := filepath.Rel(domain.folder(change.Before), origin.Path)
+		followed.Path = filepath.Join(domain.folder(change.After), command)
+	}
+	return followed
+}
+
+// folder is where a plugin place sits on disk: inside the marketplace's download, or in its own download.
+func (domain MarketplaceDomain) folder(place BundlePlaceVo) string {
+	if place.Local() {
+		return place.Folder
+	}
+	return filepath.Join(filepath.Dir(domain.directory), place.CacheKey(), filepath.FromSlash(place.Subpath))
 }

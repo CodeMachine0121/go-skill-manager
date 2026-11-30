@@ -126,6 +126,8 @@ func (useCase *GitImportUseCase) Refresh(ctx context.Context, request RefreshReq
 	}
 	groups := map[string][]hub.LibrarySkillDto{}
 	order := []string{}
+	marketplaces := map[string][]hub.LibrarySkillDto{}
+	marketplaceOrder := []string{}
 	for _, librarySkill := range snapshot.Skills {
 		fromRepository := librarySkill.Kind == hub.KindOwned && librarySkill.Origin.Type == hub.OriginRepository
 		generatedFromRepository := librarySkill.Kind == hub.KindGenerated && librarySkill.Origin.Repository != ""
@@ -135,16 +137,29 @@ func (useCase *GitImportUseCase) Refresh(ctx context.Context, request RefreshReq
 		if request.Skill != "" && librarySkill.Name != request.Skill {
 			continue
 		}
+		if marketplace := librarySkill.Origin.Marketplace; marketplace != "" {
+			key := marketplace + "#" + librarySkill.Origin.MarketplaceReference
+			if _, found := marketplaces[key]; !found {
+				marketplaceOrder = append(marketplaceOrder, key)
+			}
+			marketplaces[key] = append(marketplaces[key], librarySkill)
+			continue
+		}
 		key := librarySkill.Origin.Repository + "#" + librarySkill.Origin.Reference
 		if _, found := groups[key]; !found {
 			order = append(order, key)
 		}
 		groups[key] = append(groups[key], librarySkill)
 	}
-	if request.Skill != "" && len(order) == 0 {
+	if request.Skill != "" && len(order) == 0 && len(marketplaceOrder) == 0 {
 		return RefreshReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNotImported)
 	}
 	report := RefreshReportDto{}
+	for _, key := range marketplaceOrder {
+		if err := useCase.refreshMarketplace(ctx, marketplaces[key], request, &report); err != nil {
+			return report, err
+		}
+	}
 	for _, key := range order {
 		items, err := useCase.refreshRepository(ctx, groups[key], request)
 		if err != nil {
@@ -221,7 +236,11 @@ func (useCase *GitImportUseCase) refreshGenerated(ctx context.Context, librarySk
 	if _, err := os.Stat(librarySkill.Origin.Path); errors.Is(err, fs.ErrNotExist) {
 		return RefreshItemDto{Skill: name, Status: StatusMissingUpstream, Message: name + " no longer exists in the repository; the library copy is kept"}, nil
 	}
-	if _, err := useCase.library.Rebuild(ctx, hub.RebuildRequest{Skill: name, Commit: commit, DryRun: request.DryRun}); err != nil {
+	rebuild := hub.RebuildRequest{Skill: name, Commit: commit, DryRun: request.DryRun}
+	if librarySkill.Origin.Marketplace != "" {
+		rebuild.Origin = &librarySkill.Origin
+	}
+	if _, err := useCase.library.Rebuild(ctx, rebuild); err != nil {
 		return RefreshItemDto{}, err
 	}
 	return RefreshItemDto{Skill: name, Status: StatusUpdated, Message: updatedMessage(name, commit, request.DryRun)}, nil
