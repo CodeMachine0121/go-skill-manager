@@ -383,6 +383,9 @@ func TestGitImportUseCase_ImportFromAMarketplaceThatIsItsOwnPlugin(t *testing.T)
 	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: chosen})
 
 	require.NoError(t, err)
+	assert.Equal(t, skill.SourceKindMarketplace, preview.Kind)
+	assert.Equal(t, []BundleChoiceDto{{Name: "sdd-skills", Place: "this repository", Supported: true}}, preview.Bundles)
+	assert.Empty(t, preview.Skills)
 	origin := env.saved(t).Skills["prd"].Origin
 	assert.Equal(t, "", origin.BundlePath)
 	assert.Equal(t, "skills/prd", origin.Subpath)
