@@ -39,19 +39,26 @@ func (useCase *LibraryUseCase) Admit(ctx context.Context, request AdmitRequest) 
 	plan := &ChangePlanDomain{}
 	report := ChangeReportDto{DryRun: request.DryRun}
 	rejections := []error{}
-	hashSkills := []string{}
+	hashed := hashedVo{}
+	placed := []AdmissionVo{}
 	for _, admission := range request.Skills {
-		hashed, err := useCase.planAdmission(library, plan, &report, admission)
+		hashedSkill, err := useCase.planAdmission(library, plan, &report, &hashed, admission)
 		if err != nil {
 			rejections = append(rejections, err)
 			continue
 		}
-		if hashed {
-			hashSkills = append(hashSkills, admission.TargetName())
+		if hashedSkill {
+			hashed.skills = append(hashed.skills, admission.TargetName())
+		}
+		if admission.Plugin != nil && !admission.Plugin.KeepsAlone() {
+			placed = append(placed, admission)
 		}
 	}
+	for _, admission := range placed {
+		report.Notes = append(report.Notes, library.MissingFilesNotes(admission.TargetName(), *admission.Plugin)...)
+	}
 	if !plan.Empty() {
-		report, err = useCase.run(ctx, plan, report, library, previous, hashSkills)
+		report, err = useCase.run(ctx, plan, report, library, previous, hashed)
 		if err != nil {
 			return report, err
 		}
@@ -84,7 +91,7 @@ func (useCase *LibraryUseCase) Connect(ctx context.Context, request ConnectionRe
 	if plan.Empty() && !recorded {
 		return report, nil
 	}
-	return useCase.run(ctx, plan, report, library, previous, nil)
+	return useCase.run(ctx, plan, report, library, previous, hashedVo{})
 }
 
 // Disconnect takes a library skill away from assistants; the skill stays in the library.
@@ -121,7 +128,7 @@ func (useCase *LibraryUseCase) Disconnect(ctx context.Context, request Disconnec
 	if !forgotten {
 		return report, nil
 	}
-	return useCase.run(ctx, plan, report, library, previous, nil)
+	return useCase.run(ctx, plan, report, library, previous, hashedVo{})
 }
 
 // Remove takes a skill out of the library: every connection goes, and the skill is deleted or returned to where it came from.
@@ -172,11 +179,14 @@ func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalReques
 		plan.Add(createSymlinkStep{path: origin.Path, target: record.Target, description: fmt.Sprintf("return %s to %s", request.Skill, origin.Path)})
 	case Kind(record.Kind) == KindLinked:
 		plan.Add(newRemoveSymlinkStep(skillPath, fmt.Sprintf("remove %s from the library (its folder %s is kept)", request.Skill, record.Target)))
+	case record.Plugin != "" && len(library.SkillsIn(record.Plugin)) == 1:
+		plan.Add(removeTreeStep{path: library.PluginPath(record.Plugin), trash: library.TrashPath(record.Plugin),
+			description: fmt.Sprintf("delete %s from the library, with the plugin folder %s it was the last skill of", request.Skill, record.Plugin)})
 	default:
 		plan.Add(removeTreeStep{path: skillPath, trash: library.TrashPath(request.Skill), description: fmt.Sprintf("delete %s from the library", request.Skill)})
 	}
 	library.RemoveSkill(request.Skill)
-	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, nil)
+	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, hashedVo{})
 }
 
 // Replace swaps an owned skill's content for a newer version, keeping its connections.
@@ -206,7 +216,7 @@ func (useCase *LibraryUseCase) Replace(ctx context.Context, request ReplacementR
 		plan.Add(newWriteFileStep(filepath.Join(skillPath, skill.DocumentFileName), document.WithName(name).Bytes(), "", ""))
 	}
 	library.SetOrigin(request.Skill, request.Origin.ToRecord())
-	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, []string{request.Skill})
+	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, hashedVo{skills: []string{request.Skill}})
 }
 
 // Rebuild regenerates one generated skill from its slash command and records the commit it now comes from.
@@ -234,7 +244,7 @@ func (useCase *LibraryUseCase) Rebuild(ctx context.Context, request RebuildReque
 	origin := rebuilt.Origin
 	origin.Commit = request.Commit
 	library.SetOrigin(request.Skill, origin)
-	return useCase.run(ctx, plan, report, library, previous, nil)
+	return useCase.run(ctx, plan, report, library, previous, hashedVo{})
 }
 
 // Repair rebuilds generated skills whose slash command changed, forgets skills whose folder is gone, and fixes
@@ -298,7 +308,73 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 		report.Notes = append(report.Notes, "Everything is in order")
 		return report, nil
 	}
-	return useCase.run(ctx, plan, report, library, previous, nil)
+	return useCase.run(ctx, plan, report, library, previous, hashedVo{})
+}
+
+// ReplaceShared replaces a plugin folder's shared files with those of a newer version of the plugin, keeping the
+// folder's skills where they are.
+func (useCase *LibraryUseCase) ReplaceShared(ctx context.Context, request SharedReplacementRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	if _, found := library.Plugin(request.Folder); !found {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Folder, ErrNotPluginFolder)
+	}
+	pluginPath := library.PluginPath(request.Folder)
+	staging := library.StagingPath(request.Folder)
+	plan := &ChangePlanDomain{}
+	plan.Add(copyTreeStep{from: request.Root, to: staging, exclude: request.SkillFolders,
+		description: fmt.Sprintf("update the shared files of %s from %s", request.Folder, request.Root)})
+	for _, name := range library.SkillsIn(request.Folder) {
+		record, _ := library.Skill(name)
+		plan.Add(moveTreeStep{from: library.SkillPath(name), to: filepath.Join(staging, filepath.FromSlash(record.Place))})
+	}
+	plan.Add(removeTreeStep{path: pluginPath, trash: library.TrashPath(request.Folder)})
+	plan.Add(moveTreeStep{from: staging, to: pluginPath})
+	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, hashedVo{plugins: []string{request.Folder}})
+}
+
+// Regroup moves an owned skill held alone into its plugin folder, with the plugin's shared files, and points every
+// connection to it there. Its content is moved, not copied again, so the developer's edits stay.
+func (useCase *LibraryUseCase) Regroup(ctx context.Context, request RegroupRequest) (ChangeReportDto, error) {
+	useCase.changing.Lock()
+	defer useCase.changing.Unlock()
+	library, previous, err := useCase.load(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	record, found := library.Skill(request.Skill)
+	if !found {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrSkillNotInLibrary)
+	}
+	placement := request.Plugin
+	if Kind(record.Kind) != KindOwned || record.Plugin != "" || placement.KeepsAlone() {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNotHeldAlone)
+	}
+	if placement.Folder != request.Skill && library.FolderTaken(placement.Folder, placement.Source) {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", placement.Folder, ErrPluginFolderTaken)
+	}
+	oldPath := library.SkillPath(request.Skill)
+	aside := library.StagingPath(request.Skill)
+	plan := &ChangePlanDomain{}
+	plan.Add(moveTreeStep{from: oldPath, to: aside})
+	hashed := hashedVo{}
+	planPluginFolder(library, plan, &hashed, placement)
+	library.PlaceSkill(request.Skill, placement.Folder, placement.Place)
+	newPath := library.SkillPath(request.Skill)
+	plan.Add(moveTreeStep{from: aside, to: newPath, description: fmt.Sprintf("move %s from %s to %s", request.Skill, oldPath, newPath)})
+	for _, connection := range library.ConnectionsOf(request.Skill) {
+		if !pointsTo(connection.Path, oldPath) {
+			continue
+		}
+		plan.Add(newRemoveSymlinkStep(connection.Path, ""))
+		plan.Add(createSymlinkStep{path: connection.Path, target: newPath, description: fmt.Sprintf("reconnect %s: %s → %s",
+			provider.Assistant(connection.Assistant).DisplayName(), connection.Path, newPath)})
+	}
+	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, hashed)
 }
 
 // Snapshot describes the whole library.
@@ -325,12 +401,21 @@ func (useCase *LibraryUseCase) Snapshot(ctx context.Context) (LibrarySnapshotDto
 			Target:      record.Target,
 			Origin:      record.Origin.ToVo(),
 			Connections: connections,
+			Plugin:      record.Plugin,
+			Place:       record.Place,
+		})
+	}
+	for _, folder := range library.PluginNames() {
+		plugin, _ := library.Plugin(folder)
+		snapshot.Plugins = append(snapshot.Plugins, PluginFolderDto{
+			Name: folder, Path: library.PluginPath(folder), Source: plugin.Source, ContentHash: plugin.ContentHash, Skills: library.SkillsIn(folder),
 		})
 	}
 	return snapshot, nil
 }
 
-func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *ChangePlanDomain, report *ChangeReportDto, admission AdmissionVo) (bool, error) {
+func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *ChangePlanDomain, report *ChangeReportDto,
+	hashed *hashedVo, admission AdmissionVo) (bool, error) {
 	readDocument := skill.NewFolderDomain(admission.Source).Document
 	if admission.Placement == PlacementGenerate {
 		readDocument = func() (skill.DocumentDomain, error) { return skill.NewDocumentDomain(admission.Content) }
@@ -342,8 +427,23 @@ func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *Chang
 	if library.Has(name.String()) {
 		return false, fmt.Errorf("%s: %w", name, ErrSkillExists)
 	}
+	placement := admission.Plugin
+	if placement != nil && (placement.KeepsAlone() || admission.Placement != PlacementCopy) {
+		placement = nil
+	}
+	if placement == nil {
+		if _, found := library.Plugin(name.String()); found {
+			return false, fmt.Errorf("%s: %w", name, ErrSkillExists)
+		}
+	} else if library.FolderTaken(placement.Folder, placement.Source) {
+		return false, fmt.Errorf("%s: %w", placement.Folder, ErrPluginFolderTaken)
+	}
 	if admission.Placement == PlacementLink && document.HasStatedName() && document.Name() != name.String() {
 		return false, fmt.Errorf("%s (states %q): %w", name, document.Name(), ErrLinkedNameMismatch)
+	}
+	if placement != nil {
+		planPluginFolder(library, plan, hashed, *placement)
+		library.AddSkill(name.String(), SkillRecord{Plugin: placement.Folder, Place: placement.Place})
 	}
 	skillPath := library.SkillPath(name.String())
 	documentPath := filepath.Join(skillPath, skill.DocumentFileName)
@@ -367,6 +467,9 @@ func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *Chang
 	record := SkillRecord{Kind: string(kind), Origin: admission.Origin.ToRecord()}
 	if kind == KindLinked {
 		record.Target = admission.Source
+	}
+	if placement != nil {
+		record.Plugin, record.Place = placement.Folder, placement.Place
 	}
 	library.AddSkill(name.String(), record)
 	if admission.OriginPath != "" {
@@ -464,18 +567,38 @@ func (useCase *LibraryUseCase) load(ctx context.Context) (*LibraryDomain, Regist
 	return record.ToDomain(useCase.root), record, nil
 }
 
+// hashedVo names what a change writes afresh, to fingerprint once it is written: skills, and plugin folders'
+// shared files.
+type hashedVo struct {
+	skills  []string
+	plugins []string
+}
+
 func (useCase *LibraryUseCase) run(ctx context.Context, plan *ChangePlanDomain, report ChangeReportDto,
-	library *LibraryDomain, previous RegistryRecord, hashSkills []string) (ChangeReportDto, error) {
+	library *LibraryDomain, previous RegistryRecord, hashed hashedVo) (ChangeReportDto, error) {
 	report.Changes = plan.Describe()
 	if report.DryRun {
 		return report, nil
 	}
-	plan.Add(saveRegistryStep{ctx: ctx, repository: useCase.repository, library: library, previous: previous, hashSkills: hashSkills})
+	plan.Add(saveRegistryStep{ctx: ctx, repository: useCase.repository, library: library, previous: previous,
+		hashSkills: hashed.skills, hashPlugins: hashed.plugins})
 	if err := plan.Execute(); err != nil {
 		report.Changes = nil
 		return report, err
 	}
 	return report, nil
+}
+
+// planPluginFolder plans a new plugin folder holding the plugin's shared files, unless the library has it already.
+func planPluginFolder(library *LibraryDomain, plan *ChangePlanDomain, hashed *hashedVo, placement PluginPlacementVo) {
+	if _, found := library.Plugin(placement.Folder); found {
+		return
+	}
+	pluginPath := library.PluginPath(placement.Folder)
+	plan.Add(copyTreeStep{from: placement.Root, to: pluginPath, exclude: placement.SkillFolders,
+		description: fmt.Sprintf("copy the shared files of %s into %s", placement.Folder, pluginPath)})
+	library.AddPlugin(placement.Folder, PluginRecord{Source: placement.Source})
+	hashed.plugins = append(hashed.plugins, placement.Folder)
 }
 
 func pointsTo(path, target string) bool {

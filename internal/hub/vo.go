@@ -100,6 +100,30 @@ type AdmissionVo struct {
 	// OriginAssistant keeps the skill: OriginPath (its old place) becomes a connection to the library.
 	OriginAssistant provider.Assistant
 	OriginPath      string
+	// Plugin, for a copied skill, keeps it inside its plugin folder with the plugin's shared files.
+	Plugin *PluginPlacementVo
+}
+
+// PluginPlacementVo is what a caller knows about the plugin a skill comes from.
+type PluginPlacementVo struct {
+	// Folder is the plugin folder's name in the library.
+	Folder string
+	// Source identifies where the plugin came from: the same Source may share a folder, another may not.
+	Source string
+	// Root is the plugin's folder in the download or installation.
+	Root string
+	// Place is the skill's folder relative to Root, as a slash path.
+	Place string
+	// SkillFolders are every skill folder of the plugin relative to Root, chosen or not; they are never shared files.
+	SkillFolders []string
+	// DisplayRoot is the top of the download, from which missing files are named.
+	DisplayRoot string
+}
+
+// KeepsAlone tells whether the plugin is nothing but the skill itself, which then has nothing to share and is held
+// alone.
+func (placement PluginPlacementVo) KeepsAlone() bool {
+	return placement.Place == "" || placement.Place == "."
 }
 
 // TargetName is the name the skill has in the library.

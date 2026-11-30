@@ -27,21 +27,21 @@ Oracle frozen before BUILD. Expected outcomes come from the PRD's `Then` lines.
 
 | ID | Story | Case | Expected outcome | Status |
 |----|-------|------|------------------|--------|
-| C15 | US-01 | admit clarify + prd with placement folder `sdd-skills`, plugin root holding 9 skills + `scripts/jev_client.py` | `~/.skills/sdd-skills/skills/clarify`, `/skills/prd`, `/scripts/jev_client.py` exist; other 7 skills absent; Claude's `clarify` → `~/.skills/sdd-skills/skills/clarify` | todo |
-| C16 | US-01 | later admit contract from the same source | joins `sdd-skills`; shared files not copied again (an edit to them survives) | todo |
-| C17 | US-01 | admission without placement | `~/.skills/my-notes` as before | todo |
-| C18 | US-01 | admit `review` as `sdd-review` with place `skills/review` | Claude has `sdd-review` → `~/.skills/sdd-skills/skills/review` | todo |
-| C19 | US-02 | folder `tools` held by source alice, admit from source bob | `ErrPluginFolderTaken`, nothing changed | todo |
-| C20 | US-02 | folder `tools` from alice, admit more from alice | joins | todo |
-| C21 | US-02 | skill `tools` held alone, admit plugin folder `tools` | `ErrPluginFolderTaken` | todo |
-| C22 | US-03 | admit with a script reaching outside the plugin | admitted; report note `red-green will not find scripts/helper.py` | todo |
-| C23 | US-04 | remove clarify while prd remains | `skills/clarify` and its connections gone; `skills/prd`, `scripts/` remain | todo |
-| C24 | US-04 | remove the last skill | `~/.skills/sdd-skills` gone; snapshot lists no plugin folder | todo |
-| C25 | US-04 | `ReplaceShared` with upstream changed `scripts/jev_client.py` | library copy matches upstream; skills untouched; connections intact | todo |
-| C26 | US-04 | `ReplaceShared` with upstream `scripts/run.sh` made runnable | library copy runnable | todo |
-| C27 | US-05 | `Regroup` clarify held alone (edited) with connections | at `~/.skills/sdd-skills/skills/clarify` with edits and shared files; every connection points there | todo |
-| C28 | US-05 | `Regroup` dry run | nothing changes; report lists the move | todo |
-| C29 | US-01 | snapshot of a plugin skill | path `~/.skills/sdd-skills/skills/clarify`, plugin `sdd-skills` | todo |
+| C15 | US-01 | admit clarify + prd with placement folder `sdd-skills`, plugin root holding 9 skills + `scripts/jev_client.py` | `~/.skills/sdd-skills/skills/clarify`, `/skills/prd`, `/scripts/jev_client.py` exist; other 7 skills absent; Claude's `clarify` → `~/.skills/sdd-skills/skills/clarify` | done |
+| C16 | US-01 | later admit contract from the same source | joins `sdd-skills`; shared files not copied again (an edit to them survives) | done |
+| C17 | US-01 | admission without placement | `~/.skills/my-notes` as before | done |
+| C18 | US-01 | admit `review` as `sdd-review` with place `skills/review` | Claude has `sdd-review` → `~/.skills/sdd-skills/skills/review` | done |
+| C19 | US-02 | folder `tools` held by source alice, admit from source bob | `ErrPluginFolderTaken`, nothing changed | done |
+| C20 | US-02 | folder `tools` from alice, admit more from alice | joins | done |
+| C21 | US-02 | skill `tools` held alone, admit plugin folder `tools` | `ErrPluginFolderTaken` | done |
+| C22 | US-03 | admit with a script reaching outside the plugin | admitted; report note `red-green will not find scripts/helper.py` | done |
+| C23 | US-04 | remove clarify while prd remains | `skills/clarify` and its connections gone; `skills/prd`, `scripts/` remain | done |
+| C24 | US-04 | remove the last skill | `~/.skills/sdd-skills` gone; snapshot lists no plugin folder | done |
+| C25 | US-04 | `ReplaceShared` with upstream changed `scripts/jev_client.py` | library copy matches upstream; skills untouched; connections intact | done |
+| C26 | US-04 | `ReplaceShared` with upstream `scripts/run.sh` made runnable | library copy runnable | done |
+| C27 | US-05 | `Regroup` clarify held alone (edited) with connections | at `~/.skills/sdd-skills/skills/clarify` with edits and shared files; every connection points there | done |
+| C28 | US-05 | `Regroup` dry run | nothing changes; report lists the move | done |
+| C29 | US-01 | snapshot of a plugin skill | path `~/.skills/sdd-skills/skills/clarify`, plugin `sdd-skills` | done |
 
 ## gitimport / adoption
 

@@ -58,7 +58,7 @@ func (step moveTreeStep) move(from, to string) error {
 	}
 	copyFolder := step.copy
 	if copyFolder == nil {
-		copyFolder = func(from, to string) error { return copyTree(from, to, true) }
+		copyFolder = func(from, to string) error { return copyTree(from, to, true, nil) }
 	}
 	if err := copyFolder(from, to); err != nil {
 		_ = os.RemoveAll(to)
@@ -74,18 +74,23 @@ func (step moveTreeStep) move(from, to string) error {
 	return nil
 }
 
-// copyTreeStep copies a folder into place.
+// copyTreeStep copies a folder into place, leaving out the folders in exclude (slash paths relative to from).
 type copyTreeStep struct {
 	from        string
 	to          string
 	description string
+	exclude     []string
 }
 
 func (step copyTreeStep) apply() error {
 	if _, err := os.Lstat(step.to); err == nil {
 		return fmt.Errorf("%s: %w", step.to, ErrPathExists)
 	}
-	if err := copyTree(step.from, step.to, false); err != nil {
+	excluded := map[string]bool{}
+	for _, folder := range step.exclude {
+		excluded[folder] = true
+	}
+	if err := copyTree(step.from, step.to, false, excluded); err != nil {
 		_ = os.RemoveAll(step.to)
 		return err
 	}
@@ -264,14 +269,27 @@ func (step removeTreeStep) describe() string {
 
 // saveRegistryStep persists the library's remembered state, fingerprinting freshly written skills first.
 type saveRegistryStep struct {
-	ctx        context.Context
-	repository iRegistryRepository
-	library    *LibraryDomain
-	previous   RegistryRecord
-	hashSkills []string
+	ctx         context.Context
+	repository  iRegistryRepository
+	library     *LibraryDomain
+	previous    RegistryRecord
+	hashSkills  []string
+	hashPlugins []string
 }
 
 func (step saveRegistryStep) apply() error {
+	for _, folder := range step.hashPlugins {
+		places := []string{}
+		for _, name := range step.library.SkillsIn(folder) {
+			record, _ := step.library.Skill(name)
+			places = append(places, record.Place)
+		}
+		hash, err := skill.NewPluginTreeDomain(step.library.PluginPath(folder), places).SharedContentHash()
+		if err != nil {
+			return err
+		}
+		step.library.SetPluginHash(folder, hash)
+	}
 	for _, name := range step.hashSkills {
 		hash, err := skill.NewFolderDomain(step.library.SkillPath(name)).ContentHash()
 		if err != nil {
@@ -307,8 +325,8 @@ func removeAll(path string) error {
 }
 
 // copyTree copies a folder; version-control folders are copied only when includeVersionControl is set, as a move
-// must never lose a nested repository.
-func copyTree(from, to string, includeVersionControl bool) error {
+// must never lose a nested repository. Folders in excluded (slash paths relative to from) are left out.
+func copyTree(from, to string, includeVersionControl bool, excluded map[string]bool) error {
 	root, err := filepath.EvalSymlinks(from)
 	if err != nil {
 		return fmt.Errorf("resolve %s: %w", from, err)
@@ -320,6 +338,8 @@ func copyTree(from, to string, includeVersionControl bool) error {
 		destination := filepath.Join(to, path[len(root):])
 		switch {
 		case info.IsDir() && info.Name() == ".git" && !includeVersionControl:
+			return filepath.SkipDir
+		case info.IsDir() && path != root && excluded[filepath.ToSlash(path[len(root)+1:])]:
 			return filepath.SkipDir
 		case info.IsDir():
 			return os.MkdirAll(destination, info.Mode().Perm()|0o700)
