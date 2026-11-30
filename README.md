@@ -62,12 +62,12 @@ Run `skillmgr` with no arguments in a terminal to open the interactive screen.
 | `skillmgr ls` | Skills × assistants table. `--missing codex`, `--assistant codex`, `--unmanaged`, `--json`. |
 | `skillmgr add <name>` | Take in a skill an assistant already has. `--from <assistant>` when several have that name. |
 | `skillmgr add ./folder` | Take in the skills and slash commands in a folder (written as `./dir`, `/path` or `~/path`). They stay where they are. |
-| `skillmgr add <owner/repo \| url>` | Download a repository and import the skills you choose. Accepts `owner/repo`, `https://github.com/o/r[/tree/<branch>/<folder>]`, `git@host:o/r.git` and `file://` URLs. `--ref` picks a branch or tag. |
+| `skillmgr add <owner/repo \| url>` | Download a repository and import the skills you choose. Accepts `owner/repo`, `https://github.com/o/r[/tree/<branch>/<folder>]`, `git@host:o/r.git` and `file://` URLs. `--ref` picks a branch or tag. For a marketplace, you first choose its plugins (`--plugins tdd,review`), wherever each lives: in the same repository, another git repository or one folder of it. |
 | `skillmgr add` | Pick from every assistant skill the library does not hold yet. |
 | `skillmgr link <skill> --to <assistants>` | Give a library skill to assistants (`claude`, `codex`, `antigravity` or `all`). |
 | `skillmgr unlink <skill> --from <assistants>` | Take it away; it stays in the library. |
 | `skillmgr remove <skill>` | Remove from the library and every assistant. `--restore` returns it to the assistant it came from instead of deleting it. |
-| `skillmgr update [skill]` | Refresh skills imported from repositories. Your own edits are kept unless you pass `--overwrite` (or answer "overwrite" when asked). |
+| `skillmgr update [skill]` | Refresh skills imported from repositories. Your own edits are kept unless you pass `--overwrite` (or answer "overwrite" when asked). Skills from a marketplace follow it: a plugin that moved or was fixed to another version is followed, one no longer listed is kept. |
 | `skillmgr sync` | Rebuild skills made from slash commands whose command changed, and repair connections. |
 
 Every command that changes something accepts `--dry-run`. `add` previews and asks before applying when you are at a terminal; `--yes` skips the question. In scripts (no terminal) skillmgr never waits for input: choices it cannot make safely fail with a message naming the flag to pass, and nothing is ever deleted without `--yes`.
