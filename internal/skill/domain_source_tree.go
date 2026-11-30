@@ -106,6 +106,20 @@ func (tree SourceTreeDomain) InspectBundle(bundle string) (SourceInspectionVo, e
 	return SourceInspectionVo{Kind: kind, Bundle: bundle, Skills: skills, Commands: commands, Excluded: excluded}, nil
 }
 
+// SkillFolders lists the tree's skill folders as slash paths relative to the tree, as an inspection finds them.
+func (tree SourceTreeDomain) SkillFolders() ([]string, error) {
+	skills, err := tree.discoverSkills()
+	if err != nil {
+		return nil, err
+	}
+	folders := []string{}
+	for _, found := range skills {
+		relative, _ := filepath.Rel(tree.root, found.Path)
+		folders = append(folders, filepath.ToSlash(relative))
+	}
+	return folders, nil
+}
+
 func (tree SourceTreeDomain) inspectMarketplace(plugins []string) (SourceInspectionVo, error) {
 	inspection := SourceInspectionVo{Kind: SourceKindMarketplace}
 	excluded := map[string]bool{}

@@ -51,3 +51,9 @@ type SourceInspectionVo struct {
 	Commands []DiscoveredCommandVo
 	Excluded []string
 }
+
+// BundleVo is a plugin found around a skill: its folder and its name.
+type BundleVo struct {
+	Root string
+	Name string
+}
