@@ -28,17 +28,27 @@ func (tree PluginTreeDomain) SharedContentHash() (string, error) {
 	return contentHashOf(files), nil
 }
 
-// ChangedSharedFiles lists the shared files that differ between the two plugins, or that only one has.
-func (tree PluginTreeDomain) ChangedSharedFiles(other PluginTreeDomain) ([]string, error) {
+// SharedChangesFrom compares this plugin folder's shared files with those of the plugin at upstreamRoot, against
+// recorded, the fingerprint of the shared files as last written here.
+func (tree PluginTreeDomain) SharedChangesFrom(upstreamRoot, recorded string) (SharedChangesVo, error) {
+	skillFolders, err := NewSourceTreeDomain(upstreamRoot).SkillFolders()
+	if err != nil {
+		return SharedChangesVo{}, err
+	}
+	theirs, err := NewPluginTreeDomain(upstreamRoot, skillFolders).sharedDigests()
+	if err != nil {
+		return SharedChangesVo{}, err
+	}
 	mine, err := tree.sharedDigests()
 	if err != nil {
-		return nil, err
+		return SharedChangesVo{}, err
 	}
-	theirs, err := other.sharedDigests()
-	if err != nil {
-		return nil, err
-	}
-	return changedPaths(mine, theirs), nil
+	return SharedChangesVo{
+		UpstreamSkillFolders: skillFolders,
+		UpToDate:             contentHashOf(theirs) == recorded,
+		Edited:               contentHashOf(mine) != recorded,
+		Changed:              changedPaths(mine, theirs),
+	}, nil
 }
 
 // MissingFiles is what the scripts of the skill at place reach for that will not be there once the plugin is

@@ -63,8 +63,8 @@ func TestScreen_ImportChoosesPluginsOfAMarketplace(t *testing.T) {
 	assert.Contains(t, skills, "red-green")
 	assert.NotContains(t, skills, "pr-review")
 	assert.Contains(t, backAtPlugins, "● Plugins")
-	assert.True(t, s.exists(".skills/red-green"))
-	assert.False(t, s.exists(".skills/pr-review"))
+	assert.True(t, s.inLibrary("red-green"))
+	assert.False(t, s.inLibrary("pr-review"))
 }
 
 func TestScreen_ImportOfARepositoryHidesThePluginsStep(t *testing.T) {
@@ -106,7 +106,7 @@ func TestScreen_ImportWithAPluginThatCannotBeDownloaded(t *testing.T) {
 			assert.Contains(t, asking, "! review could not be downloaded: the repository could not be reached")
 			assert.Regexp(t, `s\s+skip them\s+c\s+cancel import`, asking)
 			assert.Contains(t, after, testCase.expectedView)
-			assert.Equal(t, testCase.expectedSkill, s.exists(".skills/red-green"))
+			assert.Equal(t, testCase.expectedSkill, s.inLibrary("red-green"))
 		})
 	}
 }

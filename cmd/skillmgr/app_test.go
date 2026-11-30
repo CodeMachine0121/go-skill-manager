@@ -72,6 +72,34 @@ func (s session) exists(path string) bool {
 	return err == nil
 }
 
+// skillPath is where the library keeps skill name: inside its plugin folder, or on its own.
+func (s session) skillPath(name string) string {
+	s.t.Helper()
+	var registry struct {
+		Skills map[string]struct {
+			Plugin string `json:"plugin"`
+			Place  string `json:"place"`
+		} `json:"skills"`
+	}
+	content, err := os.ReadFile(s.path(".skills", ".skillmgr", "registry.json"))
+	require.NoError(s.t, err)
+	require.NoError(s.t, json.Unmarshal(content, &registry))
+	if record := registry.Skills[name]; record.Plugin != "" {
+		return s.path(".skills", record.Plugin, filepath.FromSlash(record.Place))
+	}
+	return s.path(".skills", name)
+}
+
+// inLibrary tells whether the library holds skill name with its folder on disk.
+func (s session) inLibrary(name string) bool {
+	s.t.Helper()
+	if !s.exists(".skills/.skillmgr/registry.json") {
+		return false
+	}
+	_, err := os.Lstat(s.skillPath(name))
+	return err == nil
+}
+
 func skillFile(name string) string {
 	return "---\nname: " + name + "\ndescription: A skill\n---\nBody\n"
 }
@@ -337,7 +365,7 @@ func TestApplication_Update(t *testing.T) {
 	s.mustRun("", "add", url, "--yes")
 	require.NoError(t, os.WriteFile(filepath.Join(work, "skills/react/SKILL.md"), []byte(skillFile("react")+"v2\n"), 0o644))
 	gitCommit(t, work, "commit", "--quiet", "-am", "v2")
-	require.NoError(t, os.WriteFile(s.path(".skills/react/SKILL.md"), []byte("mine\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(s.skillPath("react"), "SKILL.md"), []byte("mine\n"), 0o644))
 
 	kept := s.mustRun("", "update")
 	conflict := s.mustRun("d\nx\nk\n", "update", "react")
@@ -351,7 +379,7 @@ func TestApplication_Update(t *testing.T) {
 	assert.Contains(t, conflict, "Files that differ: SKILL.md")
 	assert.Contains(t, conflict, "react kept as you edited it")
 	assert.Contains(t, overwritten, "react updated to ")
-	assert.Equal(t, skillFile("react")+"v2\n", readFile(t, s.path(".skills/react/SKILL.md")))
+	assert.Equal(t, skillFile("react")+"v2\n", readFile(t, filepath.Join(s.skillPath("react"), "SKILL.md")))
 	assert.Contains(t, upToDate, "react is up to date")
 	assert.ErrorContains(t, notImported, "no skill imported from a repository")
 	assert.Error(t, brokenAnswer)
@@ -364,7 +392,7 @@ func TestApplication_UpdateConflictWithoutAnAnswer(t *testing.T) {
 	s.mustRun("", "add", url, "--yes")
 	require.NoError(t, os.WriteFile(filepath.Join(work, "skills/react/SKILL.md"), []byte(skillFile("react")+"v2\n"), 0o644))
 	gitCommit(t, work, "commit", "--quiet", "-am", "v2")
-	require.NoError(t, os.WriteFile(s.path(".skills/react/SKILL.md"), []byte("mine\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(s.skillPath("react"), "SKILL.md"), []byte("mine\n"), 0o644))
 	require.NoError(t, os.RemoveAll(work))
 
 	unreachable := s.mustRun("x", "update")
@@ -490,7 +518,7 @@ func TestApplication_UpdateConflictAnswersInterrupted(t *testing.T) {
 	s.mustRun("", "add", url, "--yes")
 	require.NoError(t, os.WriteFile(filepath.Join(work, "skills/react/SKILL.md"), []byte(skillFile("react")+"v2\n"), 0o644))
 	gitCommit(t, work, "commit", "--quiet", "-am", "v2")
-	require.NoError(t, os.WriteFile(s.path(".skills/react/SKILL.md"), []byte("mine\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(s.skillPath("react"), "SKILL.md"), []byte("mine\n"), 0o644))
 
 	_, interrupted := s.run("x", "update")
 
@@ -504,12 +532,12 @@ func TestApplication_UpdateOverwriteFails(t *testing.T) {
 	s.mustRun("", "add", url, "--yes")
 	require.NoError(t, os.WriteFile(filepath.Join(work, "skills/react/SKILL.md"), []byte("---\nname: react\n---\nno description\n"), 0o644))
 	gitCommit(t, work, "commit", "--quiet", "-am", "v2")
-	require.NoError(t, os.WriteFile(s.path(".skills/react/SKILL.md"), []byte("mine\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(s.skillPath("react"), "SKILL.md"), []byte("mine\n"), 0o644))
 
 	_, overwriteErr := s.run("o\n", "update")
 
 	assert.ErrorContains(t, overwriteErr, "no description")
-	assert.Equal(t, "mine\n", readFile(t, s.path(".skills/react/SKILL.md")))
+	assert.Equal(t, "mine\n", readFile(t, filepath.Join(s.skillPath("react"), "SKILL.md")))
 }
 
 func TestApplication_InteractiveScreen(t *testing.T) {

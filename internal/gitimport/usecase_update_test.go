@@ -155,11 +155,11 @@ func TestGitImportUseCase_CheckSource(t *testing.T) {
 			expectedMark: MarkUpToDate,
 		},
 		{
-			name: "a new commit that does not change the skill",
+			name: "a new commit that changes neither the skill nor the plugin's shared files",
 			arrange: func(t *testing.T, env environment) {
 				env.serves(t, "", commitOne, marketplaceFile(tddEntry+","+reviewEntry))
 				files := tddRepository("Red green")
-				files["README.md"] = "changed"
+				files["skills/not-imported/SKILL.md"] = skillFile("not-imported", "Changed")
 				env.servesAt(t, tddURL, "", commitTwo, files)
 			},
 			expectedMark: MarkUpToDate,
@@ -200,7 +200,7 @@ func TestGitImportUseCase_CheckSource(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, testCase.expectedMark, check.Mark)
 			assert.Equal(t, testCase.expectedReason, check.Reason)
-			assert.Equal(t, skillFile("red-green", "Red green"), readFile(t, filepath.Join(env.library, "red-green/SKILL.md")))
+			assert.Equal(t, skillFile("red-green", "Red green"), readFile(t, filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")))
 			env.git.AssertExpectations(t)
 		})
 	}
@@ -292,7 +292,7 @@ func TestGitImportUseCase_RefreshOfASourceWhereOnlyOneSkillChanged(t *testing.T)
 	assert.Equal(t, RefreshItemDto{Skill: "red-green", Status: StatusUpdated, Message: "red-green would be updated to 2222222"}, itemOf(report, "red-green"))
 	assert.Equal(t, RefreshItemDto{Skill: "refactor", Status: StatusUpToDate, Message: "refactor is up to date"}, itemOf(report, "refactor"))
 	assert.Equal(t, RefreshItemDto{Skill: "tdd--go", Status: StatusUpToDate, Message: "tdd--go is up to date"}, itemOf(report, "tdd--go"))
-	assert.Equal(t, skillFile("red-green", "Red green"), readFile(t, filepath.Join(env.library, "red-green/SKILL.md")))
+	assert.Equal(t, skillFile("red-green", "Red green"), readFile(t, filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")))
 }
 
 func TestGitImportUseCase_RefreshOfEditedSkillsInASource(t *testing.T) {
@@ -320,7 +320,7 @@ func TestGitImportUseCase_RefreshOfEditedSkillsInASource(t *testing.T) {
 			two := map[string]string{"skills/red-green/SKILL.md": skillFile("red-green", "Red green"), "skills/refactor/SKILL.md": skillFile("refactor", "Refactor")}
 			importFromMarketplace(t, env, two, reviewRepository())
 			key := sourceKey(t, env, "tdd")
-			skillPath := filepath.Join(env.library, "red-green", "SKILL.md")
+			skillPath := filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")
 			require.NoError(t, os.WriteFile(skillPath, []byte("mine\n"), 0o644))
 			upstream := map[string]string{"skills/red-green/SKILL.md": skillFile("red-green", "Red green"), "skills/refactor/SKILL.md": skillFile("refactor", "Refactor v2")}
 			if testCase.upstreamChanges {
@@ -344,7 +344,7 @@ func TestGitImportUseCase_CheckSourceOfAnEditedSkillWithANewerVersion(t *testing
 	env := newEnvironment(t)
 	importFromMarketplace(t, env, tddRepository("Red green"), reviewRepository())
 	key := sourceKey(t, env, "tdd")
-	require.NoError(t, os.WriteFile(filepath.Join(env.library, "red-green", "SKILL.md"), []byte("mine\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(env.skillPath(t, "red-green"), "SKILL.md"), []byte("mine\n"), 0o644))
 	env.serves(t, "", commitOne, marketplaceFile(tddEntry+","+reviewEntry))
 	env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green v2"))
 
@@ -389,14 +389,14 @@ func TestGitImportUseCase_RefreshFollowsAPluginMovedToAnotherFolderOfAnUnchanged
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusUpdated, itemOf(report, "write").Status)
-	assert.Equal(t, skillFile("write", "New"), readFile(t, filepath.Join(env.library, "write/SKILL.md")))
+	assert.Equal(t, skillFile("write", "New"), readFile(t, filepath.Join(env.skillPath(t, "write"), "SKILL.md")))
 }
 
 func TestGitImportUseCase_PreviewUpdateChangesNothing(t *testing.T) {
 	env := newEnvironment(t)
 	importFromMarketplace(t, env, tddRepository("Red green"), reviewRepository())
 	key := sourceKey(t, env, "tdd")
-	require.NoError(t, os.WriteFile(filepath.Join(env.library, "red-green", "SKILL.md"), []byte("mine\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(env.skillPath(t, "red-green"), "SKILL.md"), []byte("mine\n"), 0o644))
 	env.serves(t, "", commitOne, marketplaceFile(tddEntry+","+reviewEntry))
 	env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green v2"))
 
@@ -405,5 +405,5 @@ func TestGitImportUseCase_PreviewUpdateChangesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatusConflict, itemOf(report, "red-green").Status)
 	assert.Equal(t, []string{"SKILL.md"}, itemOf(report, "red-green").ChangedFiles)
-	assert.Equal(t, "mine\n", readFile(t, filepath.Join(env.library, "red-green", "SKILL.md")))
+	assert.Equal(t, "mine\n", readFile(t, filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")))
 }

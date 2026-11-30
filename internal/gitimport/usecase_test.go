@@ -53,13 +53,15 @@ func TestGitImportUseCase_ImportChosenSkillsFromACollection(t *testing.T) {
 		names = append(names, importable.Name)
 	}
 	assert.Contains(t, names, "unnamed-folder")
-	assert.Len(t, report.Changes, 4)
+	assert.Len(t, report.Changes, 5, "the shared files, then two skills each copied and connected")
 	record := env.saved(t)
 	assert.Len(t, record.Skills, 2)
 	origin := record.Skills["react-best-practices"].Origin
 	assert.Equal(t, "owned", record.Skills["react-best-practices"].Kind)
 	assert.Equal(t, hub.OriginRecord{Type: "repository", Repository: repositoryURL, Subpath: "skills/react-best-practices", Commit: commitOne, ContentHash: origin.ContentHash}, origin)
-	assert.Equal(t, filepath.Join(env.library, "react-best-practices"), linkTargetOf(t, filepath.Join(env.home, ".claude/skills/react-best-practices")))
+	assert.Equal(t, filepath.Join(env.library, "agent-skills", "skills/react-best-practices"), linkTargetOf(t, filepath.Join(env.home, ".claude/skills/react-best-practices")))
+	assert.Equal(t, "x", readFile(t, filepath.Join(env.library, "agent-skills", "README.md")))
+	assert.False(t, exists(filepath.Join(env.library, "agent-skills", "skills/composition-patterns")))
 }
 
 func TestGitImportUseCase_WebAddressNarrowsToBranchAndFolder(t *testing.T) {
@@ -114,7 +116,7 @@ func TestGitImportUseCase_ImportABundle(t *testing.T) {
 	record := env.saved(t)
 	assert.Equal(t, "owned", record.Skills["prd"].Kind)
 	assert.Equal(t, "generated", record.Skills["sdd-skills--review"].Kind)
-	assert.Contains(t, readFile(t, filepath.Join(env.library, "sdd-skills--review/SKILL.md")), "the text the user wrote with the request")
+	assert.Contains(t, readFile(t, filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")), "the text the user wrote with the request")
 }
 
 func TestGitImportUseCase_ImportWithoutQuestions(t *testing.T) {
@@ -223,7 +225,8 @@ func importOne(t *testing.T, env environment, files map[string]string) {
 }
 
 func TestGitImportUseCase_Refresh(t *testing.T) {
-	newer := map[string]string{"skills/react-best-practices/SKILL.md": skillFile("react-best-practices", "React v2")}
+	newer := collection()
+	newer["skills/react-best-practices/SKILL.md"] = skillFile("react-best-practices", "React v2")
 	tests := []struct {
 		name            string
 		edit            bool
@@ -261,7 +264,7 @@ func TestGitImportUseCase_Refresh(t *testing.T) {
 			expectedContent: "edited by the developer\n", expectedChanged: []string{"SKILL.md"},
 		},
 		{
-			name: "the skill disappeared from the repository", upstream: map[string]string{"README.md": "x"}, upstreamCommit: commitTwo, policy: PolicyKeep,
+			name: "the skill disappeared from the repository", upstream: map[string]string{"README.md": "x", "skills/other/SKILL.md": skillFile("other", "O")}, upstreamCommit: commitTwo, policy: PolicyKeep,
 			expectedStatus: StatusMissingUpstream, expectedMessage: "react-best-practices no longer exists in the repository; the library copy is kept",
 			expectedContent: skillFile("react-best-practices", "React"),
 		},
@@ -270,7 +273,7 @@ func TestGitImportUseCase_Refresh(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			env := newEnvironment(t)
 			importOne(t, env, collection())
-			skillPath := filepath.Join(env.library, "react-best-practices", "SKILL.md")
+			skillPath := filepath.Join(env.skillPath(t, "react-best-practices"), "SKILL.md")
 			if testCase.edit {
 				require.NoError(t, os.WriteFile(skillPath, []byte("edited by the developer\n"), 0o644))
 			}
@@ -350,7 +353,7 @@ func TestGitImportUseCase_RefreshErrors(t *testing.T) {
 
 	env = newEnvironment(t)
 	importOne(t, env, collection())
-	require.NoError(t, os.RemoveAll(filepath.Join(env.library, "react-best-practices")))
+	require.NoError(t, os.RemoveAll(env.skillPath(t, "react-best-practices")))
 	env.serves(t, "", commitTwo, map[string]string{"skills/react-best-practices/SKILL.md": skillFile("react-best-practices", "React v2")})
 	_, hashErr := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 
@@ -390,13 +393,13 @@ func TestGitImportUseCase_RefreshStopsOnUnusableUpstream(t *testing.T) {
 	_, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 
 	assert.ErrorIs(t, err, hub.ErrMissingDescription)
-	assert.Equal(t, skillFile("react-best-practices", "React"), readFile(t, filepath.Join(env.library, "react-best-practices/SKILL.md")))
+	assert.Equal(t, skillFile("react-best-practices", "React"), readFile(t, filepath.Join(env.skillPath(t, "react-best-practices"), "SKILL.md")))
 }
 
 func TestGitImportUseCase_RefreshStopsWhenUpstreamCannotBeCompared(t *testing.T) {
 	env := newEnvironment(t)
 	importOne(t, env, collection())
-	require.NoError(t, os.WriteFile(filepath.Join(env.library, "react-best-practices/SKILL.md"), []byte("edited\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(env.skillPath(t, "react-best-practices"), "SKILL.md"), []byte("edited\n"), 0o644))
 	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Run(func(args mock.Arguments) {
 		destination := args.String(3)
 		writeTree(t, destination, map[string]string{"skills/react-best-practices/SKILL.md": "new", "skills/react-best-practices/locked.md": "x"})
@@ -438,7 +441,7 @@ func TestGitImportUseCase_RefreshRebuildsSkillsMadeFromSlashCommands(t *testing.
 	assert.Equal(t, commitOne, origin.Commit)
 	assert.Equal(t, "sdd-skills--review would be updated to 2222222", preview2.Items[0].Message)
 	assert.Equal(t, []RefreshItemDto{{Skill: "sdd-skills--review", Status: StatusUpdated, Message: "sdd-skills--review updated to 2222222"}}, report.Items)
-	assert.Contains(t, readFile(t, filepath.Join(env.library, "sdd-skills--review/SKILL.md")), "Review carefully")
+	assert.Contains(t, readFile(t, filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")), "Review carefully")
 	assert.Equal(t, commitTwo, env.saved(t).Skills["sdd-skills--review"].Origin.Commit)
 }
 
@@ -455,7 +458,7 @@ func TestGitImportUseCase_RefreshOfAGeneratedSkillWhoseCommandIsGone(t *testing.
 
 	require.NoError(t, err)
 	assert.Equal(t, StatusMissingUpstream, report.Items[0].Status)
-	assert.True(t, exists(filepath.Join(env.library, "sdd-skills--review/SKILL.md")))
+	assert.True(t, exists(filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")))
 }
 
 func TestGitImportUseCase_AFailedDownloadKeepsThePreviousOne(t *testing.T) {
@@ -482,7 +485,7 @@ func TestGitImportUseCase_RefreshOfAGeneratedSkillThatCannotBeRebuilt(t *testing
 	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
 	require.NoError(t, err)
 	env.serves(t, "", commitTwo, bundleRepository("v2"))
-	readOnlySkill := filepath.Join(env.library, "sdd-skills--review", "SKILL.md")
+	readOnlySkill := filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")
 	require.NoError(t, os.Chmod(readOnlySkill, 0o444))
 	t.Cleanup(func() { _ = os.Chmod(readOnlySkill, 0o644) })
 

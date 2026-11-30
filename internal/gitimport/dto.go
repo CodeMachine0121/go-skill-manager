@@ -1,6 +1,7 @@
 package gitimport
 
 import (
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
 )
@@ -85,7 +86,9 @@ type ImportRequest struct {
 	Names      []string
 	Assistants []provider.Assistant
 	As         string
-	DryRun     bool
+	// PluginAs keeps the skills in a plugin folder of this name instead of the plugin's own.
+	PluginAs string
+	DryRun   bool
 }
 
 // RefreshRequest refreshes skills imported from repositories.
@@ -130,12 +133,31 @@ type SourceCheckDto struct {
 	Notices []string
 }
 
-// RefreshItemDto is the outcome for one skill.
+// RefreshItemDto is the outcome for one skill, or for the shared files of one plugin folder.
 type RefreshItemDto struct {
+	// Skill names the skill, or the plugin folder when Shared.
 	Skill        string
 	Status       RefreshStatus
 	Message      string
 	ChangedFiles []string
+	// Shared marks the item of a plugin folder's shared files; Source is then the update source they follow.
+	Shared bool
+	Source string
+}
+
+// RegroupRequest moves skills held alone into their plugin folders.
+type RegroupRequest struct {
+	DryRun bool
+}
+
+// RegroupReportDto is what regrouping did, or would do in a preview.
+type RegroupReportDto struct {
+	DryRun bool
+	// Moved names the skills moved into their plugin folders.
+	Moved []string
+	// Skipped are skills from a plugin that stay where they are, and why.
+	Skipped []hub.SkippedDto
+	Changes []string
 }
 
 // RefreshReportDto is the outcome of a refresh.

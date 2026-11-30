@@ -47,26 +47,26 @@ Oracle frozen before BUILD. Expected outcomes come from the PRD's `Then` lines.
 
 | ID | Story | Case | Expected outcome | Status |
 |----|-------|------|------------------|--------|
-| C30 | US-01 | import clarify, prd from marketplace plugin `sdd-skills` (repo with `scripts/`) | kept in `sdd-skills` folder with `scripts/`; 7 others absent; overview lists only 2 | todo |
-| C31 | US-01 | import 2 skills from plain repo `agent-skills` | `~/.skills/agent-skills/<place>` | todo |
-| C32 | US-02 | import with `PluginAs: tools-bob` | kept under `tools-bob` | todo |
-| C33 | US-01 | take in `red-green` from installed plugin `tdd` | `~/.skills/tdd/skills/red-green` + `scripts/`; installed plugin unchanged | todo |
-| C34 | US-04 | update after upstream changed shared helper | preview item shared `sdd-skills` with changed `scripts/jev_client.py`; after apply library copy matches | todo |
-| C35 | US-04 | edited shared helper + upstream changed it, policy keep | shared item kept, file unchanged; with `Overwrite: [sdd-skills]` replaced | todo |
-| C36 | US-04 | edited clarify in folder + upstream changed it | kept-local-edits as before | todo |
-| C37 | US-05 | regroup clarify held alone from SDD-Skill | moved into `sdd-skills` with shared files; connections intact | todo |
-| C38 | US-05 | regroup: `search` from an assistant | not in report, unchanged | todo |
-| C39 | US-05 | regroup: one source unreachable, another reachable | first skipped with "could not be reached", second moved | todo |
-| C40 | US-05 | regroup with nothing to move | "nothing to move", nothing changes | todo |
+| C30 | US-01 | import clarify, prd from marketplace plugin `sdd-skills` (repo with `scripts/`) | kept in `sdd-skills` folder with `scripts/`; 7 others absent; overview lists only 2 | done |
+| C31 | US-01 | import 2 skills from plain repo `agent-skills` | `~/.skills/agent-skills/<place>` | done |
+| C32 | US-02 | import with `PluginAs: tools-bob` | kept under `tools-bob` | done |
+| C33 | US-01 | take in `red-green` from installed plugin `tdd` | `~/.skills/tdd/skills/red-green` + `scripts/`; installed plugin unchanged | done |
+| C34 | US-04 | update after upstream changed shared helper | preview item shared `sdd-skills` with changed `scripts/jev_client.py`; after apply library copy matches | done |
+| C35 | US-04 | edited shared helper + upstream changed it, policy keep | shared item kept, file unchanged; with `Overwrite: [sdd-skills]` replaced | done |
+| C36 | US-04 | edited clarify in folder + upstream changed it | kept-local-edits as before | done |
+| C37 | US-05 | regroup clarify held alone from SDD-Skill | moved into `sdd-skills` with shared files; connections intact | done |
+| C38 | US-05 | regroup: `search` from an assistant | not in report, unchanged | done |
+| C39 | US-05 | regroup: one source unreachable, another reachable | first skipped with "could not be reached", second moved | done |
+| C40 | US-05 | regroup with nothing to move | "nothing to move", nothing changes | done |
 
 ## cli / inventory / tui
 
 | ID | Story | Case | Expected outcome | Status |
 |----|-------|------|------------------|--------|
-| C41 | US-02 | `add` at a terminal, folder taken, answer `tools-bob` | kept under `tools-bob` | todo |
-| C42 | US-02 | `add` without a terminal, folder taken | error names `--plugin-as`; nothing changed | todo |
+| C41 | US-02 | `add` at a terminal, folder taken, answer `tools-bob` | kept under `tools-bob` | done |
+| C42 | US-02 | `add` without a terminal, folder taken | error names `--plugin-as`; nothing changed | done |
 | C43 | US-03 | `ls` with a skill missing a file | prints `red-green will not find …` | todo |
-| C44 | US-05 | `regroup` declined | nothing changed; preview listed clarify | todo |
+| C44 | US-05 | `regroup` declined | nothing changed; preview listed clarify | done |
 | C45 | US-03 | TUI overview, skill missing a file | row marked; details list the file | todo |
 | C46 | US-04 | TUI update changes view with a shared item | shows `shared files of sdd-skills will be updated` | todo |
 | C47 | US-02 | TUI import, folder taken | wizard asks for a folder name; answering imports under it | todo |

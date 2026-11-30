@@ -108,8 +108,20 @@ func (useCase *GitImportUseCase) Import(ctx context.Context, request ImportReque
 			continue
 		}
 		origin.Type, origin.Subpath = hub.OriginRepository, importable.RelativePath
+		download := filepath.Clean(strings.TrimSuffix(importable.Path, filepath.FromSlash(importable.RelativePath)))
+		pluginRoot := request.Preview.Root
+		if origin.Marketplace != "" {
+			pluginRoot = filepath.Join(download, filepath.FromSlash(origin.BundlePath))
+		} else if bundlePath, _ := filepath.Rel(download, pluginRoot); bundlePath != "." {
+			origin.BundlePath = filepath.ToSlash(bundlePath)
+		}
+		placement, err := pluginPlacement(origin, download, pluginRoot, importable.Path, request.PluginAs)
+		if err != nil {
+			return hub.ChangeReportDto{}, err
+		}
 		admissions = append(admissions, hub.AdmissionVo{
-			Name: importable.Name, As: request.As, Source: importable.Path, Placement: hub.PlacementCopy, Assistants: request.Assistants, Origin: origin,
+			Name: importable.Name, As: request.As, Source: importable.Path, Placement: hub.PlacementCopy, Assistants: request.Assistants,
+			Origin: origin, Plugin: &placement,
 		})
 	}
 	return useCase.library.Admit(ctx, hub.AdmitRequest{Skills: admissions, DryRun: request.DryRun})
@@ -152,22 +164,94 @@ func (useCase *GitImportUseCase) Refresh(ctx context.Context, request RefreshReq
 		return RefreshReportDto{}, fmt.Errorf("%s: %w", strings.TrimSpace(request.Skill+" "+strings.Join(request.Sources, ", ")), ErrNotImported)
 	}
 	report := RefreshReportDto{}
+	shared := sharedRefreshVo{folders: map[string]hub.PluginFolderDto{}, places: map[string][]string{}, roots: map[string]string{},
+		sources: map[string]string{}, order: &[]string{}}
+	for _, folder := range snapshot.Plugins {
+		shared.folders[folder.Name] = folder
+	}
+	for _, librarySkill := range snapshot.Skills {
+		if librarySkill.Plugin != "" {
+			shared.places[librarySkill.Plugin] = append(shared.places[librarySkill.Plugin], librarySkill.Place)
+		}
+	}
 	for _, key := range marketplaceOrder {
-		if err := useCase.refreshMarketplace(ctx, marketplaces[key], request, &report); err != nil {
+		if err := useCase.refreshMarketplace(ctx, marketplaces[key], request, &report, shared); err != nil {
 			return report, err
 		}
 	}
 	for _, key := range order {
-		items, err := useCase.refreshRepository(ctx, groups[key], request)
+		items, err := useCase.refreshRepository(ctx, groups[key], request, shared)
 		if err != nil {
 			return report, err
 		}
 		report.Items = append(report.Items, items...)
 	}
+	for _, folder := range *shared.order {
+		item, err := useCase.refreshShared(ctx, shared.folders[folder], shared.places[folder], shared.roots[folder], shared.sources[folder], request)
+		if err != nil {
+			return report, err
+		}
+		if item.Status != StatusUpToDate {
+			report.Items = append(report.Items, item)
+		}
+	}
 	return report, nil
 }
 
-func (useCase *GitImportUseCase) refreshRepository(ctx context.Context, skills []hub.LibrarySkillDto, request RefreshRequest) ([]RefreshItemDto, error) {
+// sharedRefreshVo collects, while a refresh downloads skills, the plugin folders whose shared files to refresh
+// afterwards: each folder's skill places, its newer version of the plugin, and the update source it follows.
+type sharedRefreshVo struct {
+	folders map[string]hub.PluginFolderDto
+	places  map[string][]string
+	roots   map[string]string
+	sources map[string]string
+	order   *[]string
+}
+
+// note remembers that librarySkill's plugin folder now has its plugin at root in a download.
+func (shared sharedRefreshVo) note(librarySkill hub.LibrarySkillDto, root string) {
+	source, _ := NewUpdateSourceVo(librarySkill)
+	if _, known := shared.folders[librarySkill.Plugin]; !known || shared.roots[librarySkill.Plugin] != "" {
+		return
+	}
+	shared.roots[librarySkill.Plugin] = root
+	shared.sources[librarySkill.Plugin] = source.Key
+	*shared.order = append(*shared.order, librarySkill.Plugin)
+}
+
+// refreshShared brings a plugin folder's shared files up to date with the plugin at root. Shared files the developer
+// edited are kept, overwritten or reported as a conflict like an edited skill.
+func (useCase *GitImportUseCase) refreshShared(ctx context.Context, folder hub.PluginFolderDto, places []string, root, source string,
+	request RefreshRequest) (RefreshItemDto, error) {
+	item := RefreshItemDto{Skill: folder.Name, Shared: true, Source: source, Status: StatusUpToDate}
+	if _, err := os.Stat(root); err != nil {
+		return item, nil
+	}
+	changes, err := skill.NewPluginTreeDomain(folder.Path, places).SharedChangesFrom(root, folder.ContentHash)
+	if err != nil || changes.UpToDate {
+		return item, err
+	}
+	item.ChangedFiles = changes.Changed
+	if changes.Edited && request.Policy != PolicyOverwrite && !slices.Contains(request.Overwrite, folder.Name) {
+		if request.Policy == PolicyAsk {
+			item.Status, item.Message = StatusConflict, "the shared files of "+folder.Name+" have local edits and a newer version in the repository"
+			return item, nil
+		}
+		item.Status, item.Message = StatusKeptLocalEdits, "the shared files of "+folder.Name+" were skipped because they have local edits"
+		return item, nil
+	}
+	if _, err := useCase.library.ReplaceShared(ctx, hub.SharedReplacementRequest{Folder: folder.Name, Root: root,
+		SkillFolders: changes.UpstreamSkillFolders, DryRun: request.DryRun}); err != nil {
+		return RefreshItemDto{}, err
+	}
+	item.Status, item.Message = StatusUpdated, "the shared files of "+folder.Name+" were updated: "+strings.Join(changes.Changed, ", ")
+	if request.DryRun {
+		item.Message = "the shared files of " + folder.Name + " would be updated: " + strings.Join(changes.Changed, ", ")
+	}
+	return item, nil
+}
+
+func (useCase *GitImportUseCase) refreshRepository(ctx context.Context, skills []hub.LibrarySkillDto, request RefreshRequest, shared sharedRefreshVo) ([]RefreshItemDto, error) {
 	origin := skills[0].Origin
 	reference, err := NewReferenceVo(origin.Repository)
 	if err != nil {
@@ -177,6 +261,9 @@ func (useCase *GitImportUseCase) refreshRepository(ctx context.Context, skills [
 	commit, cloneErr := useCase.clone(ctx, origin.Repository, origin.Reference, directory)
 	items := []RefreshItemDto{}
 	for _, librarySkill := range skills {
+		if cloneErr == nil {
+			shared.note(librarySkill, filepath.Join(directory, filepath.FromSlash(librarySkill.Origin.BundlePath)))
+		}
 		item, err := useCase.refreshSkill(ctx, librarySkill, directory, commit, cloneErr, false, request)
 		if err != nil {
 			return items, err
@@ -210,15 +297,15 @@ func (useCase *GitImportUseCase) refreshSkill(ctx context.Context, librarySkill 
 		return RefreshItemDto{Skill: name, Status: StatusMissingUpstream, Message: name + " no longer exists in the repository; the library copy is kept"}, nil
 	}
 	if libraryName, err := skill.NewNameVo(name); err == nil && !moved {
-		if upstreamHash, err := skill.NewFolderDomain(upstream).ContentHashAs(libraryName); err == nil && upstreamHash == origin.ContentHash {
+		if unchanged, err := skill.NewFolderDomain(upstream).MatchesAs(libraryName, origin.ContentHash); err == nil && unchanged {
 			return upToDate, nil
 		}
 	}
-	current, err := skill.NewFolderDomain(librarySkill.Path).ContentHash()
+	unedited, err := skill.NewFolderDomain(librarySkill.Path).Matches(origin.ContentHash)
 	if err != nil {
 		return RefreshItemDto{}, err
 	}
-	if current != origin.ContentHash && request.Policy != PolicyOverwrite && !slices.Contains(request.Overwrite, name) {
+	if !unedited && request.Policy != PolicyOverwrite && !slices.Contains(request.Overwrite, name) {
 		changed, err := skill.NewFolderDomain(librarySkill.Path).ChangedFiles(skill.NewFolderDomain(upstream))
 		if err != nil {
 			return RefreshItemDto{}, err
@@ -274,6 +361,23 @@ func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory 
 		return "", fmt.Errorf("replace %s: %w", directory, err)
 	}
 	return commit, nil
+}
+
+// pluginPlacement says where a skill imported from origin is kept: in its plugin's folder (named folderAs when
+// given), at its place inside the plugin found at pluginRoot in the download.
+func pluginPlacement(origin hub.OriginVo, download, pluginRoot, skillFolder, folderAs string) (hub.PluginPlacementVo, error) {
+	source, _ := NewUpdateSourceVo(hub.LibrarySkillDto{Kind: hub.KindOwned, Origin: origin})
+	skillFolders, err := skill.NewSourceTreeDomain(pluginRoot).SkillFolders()
+	if err != nil {
+		return hub.PluginPlacementVo{}, err
+	}
+	place, _ := filepath.Rel(pluginRoot, skillFolder)
+	folder := source.Folder
+	if folderAs != "" {
+		folder = folderAs
+	}
+	return hub.PluginPlacementVo{Folder: folder, Source: source.PluginSource, Root: pluginRoot, Place: filepath.ToSlash(place),
+		SkillFolders: skillFolders, DisplayRoot: download}, nil
 }
 
 func updatedMessage(name, commit string, dryRun bool) string {

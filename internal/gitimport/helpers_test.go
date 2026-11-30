@@ -51,6 +51,20 @@ func (env environment) saved(t *testing.T) hub.RegistryRecord {
 	return record
 }
 
+// skillPath is where the library keeps skill name.
+func (env environment) skillPath(t *testing.T, name string) string {
+	t.Helper()
+	snapshot, err := env.hub.Snapshot(context.Background())
+	require.NoError(t, err)
+	for _, librarySkill := range snapshot.Skills {
+		if librarySkill.Name == name {
+			return librarySkill.Path
+		}
+	}
+	t.Fatalf("the library holds no %s", name)
+	return ""
+}
+
 func writeTree(t *testing.T, root string, files map[string]string) {
 	t.Helper()
 	for path, content := range files {

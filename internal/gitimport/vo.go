@@ -152,6 +152,11 @@ type UpdateSourceVo struct {
 	Key  string
 	Name string
 	From string
+	// Folder is the plugin folder its skills are kept in: the plugin's name, or the repository's.
+	Folder string
+	// PluginSource identifies the plugin folder's source: the plugin of a marketplace, or the repository folder the
+	// skills were imported from.
+	PluginSource string
 }
 
 // NewUpdateSourceVo groups a library skill: a skill that came through a marketplace belongs to its plugin, any
@@ -165,16 +170,19 @@ func NewUpdateSourceVo(librarySkill hub.LibrarySkillDto) (UpdateSourceVo, bool) 
 	case !fromRepository && !generatedFromRepository:
 		return UpdateSourceVo{}, false
 	case origin.Marketplace != "":
+		key := "marketplace " + origin.Marketplace + "#" + origin.MarketplaceReference + "#" + origin.Bundle
 		return UpdateSourceVo{
-			Key:  "marketplace " + origin.Marketplace + "#" + origin.MarketplaceReference + "#" + origin.Bundle,
-			Name: origin.Bundle, From: NewBundlePlaceVo(origin.Marketplace, "", "").Reference().DisplayName(),
+			Key: key, Name: origin.Bundle, From: NewBundlePlaceVo(origin.Marketplace, "", "").Reference().DisplayName(),
+			Folder: origin.Bundle, PluginSource: key,
 		}, true
 	}
-	name := NewBundlePlaceVo(origin.Repository, "", "").Reference().DisplayName()
+	reference := NewBundlePlaceVo(origin.Repository, "", "").Reference()
+	name := reference.DisplayName()
 	if origin.Reference != "" {
 		name += " @ " + origin.Reference
 	}
-	return UpdateSourceVo{Key: "repository " + origin.Repository + "#" + origin.Reference, Name: name}, true
+	key := "repository " + origin.Repository + "#" + origin.Reference
+	return UpdateSourceVo{Key: key, Name: name, Folder: reference.Repository, PluginSource: key + "#" + origin.BundlePath}, true
 }
 
 // PlaceChangeKind is how a marketplace changed a plugin's place since a skill was imported from it.

@@ -40,5 +40,7 @@ type AdoptionRequest struct {
 	Candidates []CandidateDto
 	Assistants []provider.Assistant
 	As         string
-	DryRun     bool
+	// PluginAs keeps skills from an installed plugin in a plugin folder of this name instead of the plugin's own.
+	PluginAs string
+	DryRun   bool
 }

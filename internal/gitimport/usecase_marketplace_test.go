@@ -331,7 +331,7 @@ func TestGitImportUseCase_ImportFromAMarketplacePlugin(t *testing.T) {
 	origin := record.Skills["red-green"].Origin
 	assert.Equal(t, hub.OriginRecord{Type: "repository", Repository: tddURL, Reference: "v1.2", Subpath: "skills/red-green", Commit: commitTwo,
 		ContentHash: origin.ContentHash, Bundle: "tdd", Marketplace: repositoryURL}, origin)
-	assert.Equal(t, skillFile("red-green", "Version 1.2"), readFile(t, filepath.Join(env.library, "red-green/SKILL.md")))
+	assert.Equal(t, skillFile("red-green", "Version 1.2"), readFile(t, filepath.Join(env.skillPath(t, "red-green"), "SKILL.md")))
 	generated := record.Skills["tdd--go"].Origin
 	assert.Equal(t, tddURL, generated.Repository)
 	assert.Equal(t, "v1.2", generated.Reference)
@@ -353,7 +353,7 @@ func TestGitImportUseCase_ImportSameNameSkillsFromTwoPlugins(t *testing.T) {
 	require.ErrorIs(t, err, hub.ErrSkillExists)
 	assert.Contains(t, err.Error(), "checklist: the library already holds a skill with this name; take it in under another name")
 	assert.Len(t, env.saved(t).Skills, 1)
-	assert.Equal(t, skillFile("checklist", "From tdd"), readFile(t, filepath.Join(env.library, "checklist/SKILL.md")))
+	assert.Equal(t, skillFile("checklist", "From tdd"), readFile(t, filepath.Join(env.skillPath(t, "checklist"), "SKILL.md")))
 }
 
 func TestGitImportUseCase_ImportFromAPluginInsideTheMarketplace(t *testing.T) {

@@ -164,15 +164,64 @@ func TestPluginTreeDomain_SharedFiles(t *testing.T) {
 		hash, err := edited.SharedContentHash()
 		require.NoError(t, err)
 		assert.NotEqual(t, originalHash, hash)
-		changed, err := original.ChangedSharedFiles(edited)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"scripts/jev_client.py"}, changed)
 	})
-	t.Run("a shared file only one side has is changed", func(t *testing.T) {
-		grown := newPlugin(t, map[string]string{"scripts/new.py": "x"})
-		changed, err := grown.ChangedSharedFiles(original)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"scripts/new.py"}, changed)
+}
+
+func TestPluginTreeDomain_SharedChangesFrom(t *testing.T) {
+	plugin := func(t *testing.T, files map[string]string) string {
+		t.Helper()
+		root := t.TempDir()
+		writeTree(t, root, map[string]string{"scripts/jev_client.py": "v1", "skills/clarify/SKILL.md": skillDocument})
+		writeTree(t, root, files)
+		return root
+	}
+	library := plugin(t, nil)
+	recorded, err := NewPluginTreeDomain(library, []string{"skills/clarify"}).SharedContentHash()
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		library  map[string]string
+		upstream map[string]string
+		expected SharedChangesVo
+	}{
+		{name: "nothing new upstream", upstream: map[string]string{"skills/prd/SKILL.md": skillDocument},
+			expected: SharedChangesVo{UpstreamSkillFolders: []string{"skills/clarify", "skills/prd"}, UpToDate: true, Changed: []string{}}},
+		{name: "upstream changed a shared file", upstream: map[string]string{"scripts/jev_client.py": "v2"},
+			expected: SharedChangesVo{UpstreamSkillFolders: []string{"skills/clarify"}, Changed: []string{"scripts/jev_client.py"}}},
+		{name: "upstream added a shared file", upstream: map[string]string{"scripts/new.py": "x"},
+			expected: SharedChangesVo{UpstreamSkillFolders: []string{"skills/clarify"}, Changed: []string{"scripts/new.py"}}},
+		{name: "the developer edited a shared file", library: map[string]string{"scripts/jev_client.py": "mine"}, upstream: map[string]string{"scripts/jev_client.py": "v2"},
+			expected: SharedChangesVo{UpstreamSkillFolders: []string{"skills/clarify"}, Edited: true, Changed: []string{"scripts/jev_client.py"}}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			mine := plugin(t, testCase.library)
+
+			changes, err := NewPluginTreeDomain(mine, []string{"skills/clarify"}).SharedChangesFrom(plugin(t, testCase.upstream), recorded)
+
+			require.NoError(t, err)
+			assert.Equal(t, testCase.expected, changes)
+		})
+	}
+	t.Run("errors", func(t *testing.T) {
+		unreadable := func(t *testing.T) string {
+			t.Helper()
+			root := plugin(t, nil)
+			file := filepath.Join(root, "scripts/jev_client.py")
+			require.NoError(t, os.Chmod(file, 0o000))
+			t.Cleanup(func() { _ = os.Chmod(file, 0o644) })
+			return root
+		}
+		tree := NewPluginTreeDomain(library, []string{"skills/clarify"})
+
+		_, goneErr := tree.SharedChangesFrom(filepath.Join(t.TempDir(), "gone"), recorded)
+		_, upstreamErr := tree.SharedChangesFrom(unreadable(t), recorded)
+		_, libraryErr := NewPluginTreeDomain(unreadable(t), []string{"skills/clarify"}).SharedChangesFrom(library, recorded)
+
+		assert.Error(t, goneErr)
+		assert.Error(t, upstreamErr)
+		assert.Error(t, libraryErr)
 	})
 }
 
@@ -267,7 +316,6 @@ func TestFolderDomain_ReachedPaths_SkipsLargeFiles(t *testing.T) {
 
 func TestPluginTree_ErrorsOnAMissingFolder(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
-	present := NewPluginTreeDomain(t.TempDir(), nil)
 	absent := NewPluginTreeDomain(gone, nil)
 	name, _ := NewNameVo("gone")
 
@@ -276,12 +324,10 @@ func TestPluginTree_ErrorsOnAMissingFolder(t *testing.T) {
 	_, reachedErr := NewFolderDomain(gone).ReachedPaths()
 	_, missingErr := NewFolderDomain(gone).MissingFiles()
 	_, sharedErr := absent.SharedContentHash()
-	_, changedMineErr := absent.ChangedSharedFiles(present)
-	_, changedTheirsErr := present.ChangedSharedFiles(absent)
 	_, pluginMissingErr := absent.MissingFiles("skills/x", nil, "")
 	_, foldersErr := NewSourceTreeDomain(gone).SkillFolders()
 
-	for _, err := range []error{matchesErr, matchesAsErr, reachedErr, missingErr, sharedErr, changedMineErr, changedTheirsErr, pluginMissingErr, foldersErr} {
+	for _, err := range []error{matchesErr, matchesAsErr, reachedErr, missingErr, sharedErr, pluginMissingErr, foldersErr} {
 		assert.Error(t, err)
 	}
 }
