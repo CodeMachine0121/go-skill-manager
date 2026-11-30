@@ -99,7 +99,7 @@ Scenario: Remove a plugin from the command line
 Scenario: Unknown plugin is refused
   Given no plugin in the library is called ghost
   When the developer runs the remove command for plugin ghost
-  Then the command fails with "ghost is not a plugin in the library"
+  Then the removal is refused with "ghost is not a plugin in the library"
   And nothing changes
 
 Scenario: Naming a skill and a plugin at once is refused
@@ -142,9 +142,16 @@ Scenario: Take a plugin away from an assistant
   Then Claude Code has neither clarify nor prd and its sdd-skills automatic action is off
   And clarify and prd are still in the library
 
-Scenario: Give and take away from the command line
-  When the developer runs the link command for plugin sdd-skills with Codex, or the unlink command for plugin sdd-skills with Claude Code
-  Then the outcome is the same as giving or taking away on the card
+Scenario: Give a plugin from the command line
+  Given neither clarify nor prd of sdd-skills is given to Codex
+  When the developer runs the link command for plugin sdd-skills with Codex and confirms
+  Then Codex has clarify and prd
+
+Scenario: Take a plugin away from the command line
+  Given clarify and prd of sdd-skills are given to Claude Code
+  When the developer runs the unlink command for plugin sdd-skills with Claude Code and confirms
+  Then Claude Code has neither clarify nor prd
+  And clarify and prd are still in the library
 ```
 
 ### US-04 — Update a plugin from its card [P1]
