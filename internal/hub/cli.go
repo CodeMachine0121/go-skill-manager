@@ -10,70 +10,119 @@ import (
 	"github.com/CodeMachine0121/go-skill-manager/internal/terminal"
 )
 
-// NewLinkCommand builds `skillmgr link <skill> --to <assistants>`.
-func NewLinkCommand(library *LibraryUseCase, catalog provider.CatalogDomain, prompter *terminal.Prompter) *cobra.Command {
+// NewLinkCommand builds `skillmgr link <skill> --to <assistants>` and `skillmgr link --plugin <plugin> --to <assistants>`.
+func NewLinkCommand(library *LibraryUseCase, plugins iPluginSkills, catalog provider.CatalogDomain, prompter *terminal.Prompter) *cobra.Command {
 	var to []string
+	var plugin string
 	var dryRun bool
 	command := &cobra.Command{
-		Use:   "link <skill>",
-		Short: "Give a library skill to assistants",
-		Args:  cobra.ExactArgs(1),
+		Use:   "link [<skill>] [--plugin <plugin>]",
+		Short: "Give a library skill, or every skill of a plugin, to assistants",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
-			assistants, err := chosenAssistants(to, catalog, prompter, "Give "+arguments[0]+" to:")
+			skills, wholePlugin, err := chosenPlugin(command.Context(), arguments, plugin, plugins)
 			if err != nil {
 				return err
 			}
-			report, err := library.Connect(command.Context(), ConnectionRequest{Skill: arguments[0], Assistants: assistants, DryRun: dryRun})
+			subject := skills.Name
+			if !wholePlugin {
+				subject = arguments[0]
+			}
+			assistants, err := chosenAssistants(to, catalog, prompter, "Give "+subject+" to:")
 			if err != nil {
 				return err
+			}
+			var report ChangeReportDto
+			if wholePlugin {
+				report, err = library.ConnectSkills(command.Context(), SkillsConnectionRequest{Skills: skills.Skills, Assistants: assistants, DryRun: dryRun})
+			} else {
+				report, err = library.Connect(command.Context(), ConnectionRequest{Skill: subject, Assistants: assistants, DryRun: dryRun})
+			}
+			if err != nil {
+				return err
+			}
+			if wholePlugin && len(report.Changes) == 0 && len(report.Skipped) == 0 {
+				fmt.Fprintln(command.OutOrStdout(), assistantsSubject(assistants, "already has", "already have")+" every skill of "+subject)
 			}
 			NewReportPresenter(command.OutOrStdout()).Present(report)
 			return nil
 		},
 	}
 	command.Flags().StringSliceVar(&to, "to", nil, "assistants to give the skill to: claude, codex, antigravity or all")
+	command.Flags().StringVar(&plugin, "plugin", "", "give every skill of this plugin instead of one skill")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change without changing anything")
 	return command
 }
 
-// NewUnlinkCommand builds `skillmgr unlink <skill> --from <assistants>`.
-func NewUnlinkCommand(library *LibraryUseCase, catalog provider.CatalogDomain, prompter *terminal.Prompter) *cobra.Command {
+// NewUnlinkCommand builds `skillmgr unlink <skill> --from <assistants>` and `skillmgr unlink --plugin <plugin> --from <assistants>`.
+func NewUnlinkCommand(library *LibraryUseCase, plugins iPluginSkills, catalog provider.CatalogDomain, prompter *terminal.Prompter) *cobra.Command {
 	var from []string
+	var plugin string
 	var dryRun bool
 	command := &cobra.Command{
-		Use:   "unlink <skill>",
-		Short: "Take a library skill away from assistants; it stays in the library",
-		Args:  cobra.ExactArgs(1),
+		Use:   "unlink [<skill>] [--plugin <plugin>]",
+		Short: "Take a library skill, or every skill of a plugin, away from assistants; they stay in the library",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
-			assistants, err := chosenAssistants(from, catalog, prompter, "Take "+arguments[0]+" away from:")
+			skills, wholePlugin, err := chosenPlugin(command.Context(), arguments, plugin, plugins)
 			if err != nil {
 				return err
 			}
-			report, err := library.Disconnect(command.Context(), DisconnectionRequest{Skill: arguments[0], Assistants: assistants, DryRun: dryRun})
+			subject := skills.Name
+			if !wholePlugin {
+				subject = arguments[0]
+			}
+			assistants, err := chosenAssistants(from, catalog, prompter, "Take "+subject+" away from:")
 			if err != nil {
 				return err
+			}
+			var report ChangeReportDto
+			if wholePlugin {
+				report, err = library.DisconnectSkills(command.Context(), SkillsDisconnectionRequest{Skills: skills.Skills, Assistants: assistants, DryRun: dryRun})
+			} else {
+				report, err = library.Disconnect(command.Context(), DisconnectionRequest{Skill: subject, Assistants: assistants, DryRun: dryRun})
+			}
+			if err != nil {
+				return err
+			}
+			if wholePlugin && len(report.Changes) == 0 && len(report.Notes) == 0 {
+				fmt.Fprintln(command.OutOrStdout(), assistantsSubject(assistants, "has", "have")+" no skill of "+subject)
 			}
 			NewReportPresenter(command.OutOrStdout()).Present(report)
 			return nil
 		},
 	}
 	command.Flags().StringSliceVar(&from, "from", nil, "assistants to take the skill from: claude, codex, antigravity or all")
+	command.Flags().StringVar(&plugin, "plugin", "", "take away every skill of this plugin instead of one skill")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change without changing anything")
 	return command
 }
 
-// NewRemoveCommand builds `skillmgr remove <skill>`.
-func NewRemoveCommand(library *LibraryUseCase, prompter *terminal.Prompter) *cobra.Command {
+// NewRemoveCommand builds `skillmgr remove <skill>` and `skillmgr remove --plugin <plugin>`.
+func NewRemoveCommand(library *LibraryUseCase, plugins iPluginSkills, prompter *terminal.Prompter) *cobra.Command {
 	var restore, yes, dryRun bool
+	var plugin string
 	command := &cobra.Command{
-		Use:   "remove <skill>",
-		Short: "Remove a skill from the library and from every assistant",
-		Args:  cobra.ExactArgs(1),
+		Use:   "remove [<skill>] [--plugin <plugin>]",
+		Short: "Remove a skill, or every skill of a plugin, from the library and from every assistant",
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
-			name := arguments[0]
+			skills, wholePlugin, err := chosenPlugin(command.Context(), arguments, plugin, plugins)
+			if err != nil {
+				return err
+			}
+			if wholePlugin && restore {
+				return ErrRestorePlugin
+			}
+			question := ""
+			if wholePlugin {
+				question = fmt.Sprintf("Remove the %d skills of %s from the library and from every assistant?", len(skills.Skills), skills.Name)
+			} else {
+				question = fmt.Sprintf("Remove %s from the library and from every assistant?", arguments[0])
+			}
 			confirmed := yes || restore || dryRun
 			if !confirmed && prompter.Interactive() {
-				answer, err := prompter.Confirm(fmt.Sprintf("Remove %s from the library and from every assistant?", name), false)
+				answer, err := prompter.Confirm(question, false)
 				if err != nil {
 					return err
 				}
@@ -83,7 +132,12 @@ func NewRemoveCommand(library *LibraryUseCase, prompter *terminal.Prompter) *cob
 				}
 				confirmed = true
 			}
-			report, err := library.Remove(command.Context(), RemovalRequest{Skill: name, Restore: restore, Confirmed: confirmed, DryRun: dryRun})
+			var report ChangeReportDto
+			if wholePlugin {
+				report, err = library.RemoveSkills(command.Context(), SkillsRemovalRequest{Skills: skills.Skills, Confirmed: confirmed, DryRun: dryRun})
+			} else {
+				report, err = library.Remove(command.Context(), RemovalRequest{Skill: arguments[0], Restore: restore, Confirmed: confirmed, DryRun: dryRun})
+			}
 			if errors.Is(err, ErrConfirmationRequired) {
 				return fmt.Errorf("%w (run again with --yes)", err)
 			}
@@ -95,6 +149,7 @@ func NewRemoveCommand(library *LibraryUseCase, prompter *terminal.Prompter) *cob
 		},
 	}
 	command.Flags().BoolVar(&restore, "restore", false, "return the skill to the assistant it came from instead of deleting it")
+	command.Flags().StringVar(&plugin, "plugin", "", "remove every skill of this plugin instead of one skill")
 	command.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask for confirmation")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change without changing anything")
 	return command

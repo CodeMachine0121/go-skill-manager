@@ -33,6 +33,12 @@ var (
 	ErrUnknownPlugin = errors.New("is not a plugin in the library")
 	// ErrAmbiguousPlugin means several plugins in the library have the given name.
 	ErrAmbiguousPlugin = errors.New("several plugins in the library have this name; name one of them by its key")
+	// ErrSkillAndPlugin means a command was given both a skill and a plugin to act on.
+	ErrSkillAndPlugin = errors.New("name a skill or a plugin, not both")
+	// ErrNothingNamed means a command was given neither a skill nor a plugin to act on.
+	ErrNothingNamed = errors.New("name a skill, or a plugin with --plugin")
+	// ErrRestorePlugin means returning was asked for a whole plugin, which only works skill by skill.
+	ErrRestorePlugin = errors.New("--restore returns one skill; it cannot be used with --plugin")
 	// ErrPathExists means a step would overwrite something.
 	ErrPathExists = errors.New("something already exists at this path")
 )

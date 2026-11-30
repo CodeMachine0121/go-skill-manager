@@ -21,6 +21,7 @@ import (
 	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/registrystore"
 	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/shell"
 	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
+	"github.com/CodeMachine0121/go-skill-manager/internal/plugins"
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 	"github.com/CodeMachine0121/go-skill-manager/internal/relay"
 	"github.com/CodeMachine0121/go-skill-manager/internal/terminal"
@@ -84,6 +85,7 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	adoptionUseCase := adoption.NewAdoptionUseCase(catalog, libraryUseCase)
 	gitImportUseCase := gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy(request.GitExecutable), libraryUseCase, filepath.Join(metadata, "cache"))
 	inventoryUseCase := inventory.NewInventoryUseCase(catalog, libraryUseCase)
+	pluginsUseCase := plugins.NewPluginsUseCase(libraryUseCase, catalog)
 	output := terminal.NewHomeAbbreviatingWriter(request.Output, request.HomeDirectory)
 	prompter := terminal.NewPrompter(request.Context, request.Input, output, request.Interactive)
 	screen := tui.Dependencies{
@@ -103,9 +105,9 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 				Adoption: adoptionUseCase, GitImport: gitImportUseCase, Catalog: catalog, Prompter: prompter, HomeDirectory: request.HomeDirectory,
 			}),
 			inventory.NewListCommand(inventoryUseCase),
-			hub.NewLinkCommand(libraryUseCase, catalog, prompter),
-			hub.NewUnlinkCommand(libraryUseCase, catalog, prompter),
-			hub.NewRemoveCommand(libraryUseCase, prompter),
+			hub.NewLinkCommand(libraryUseCase, pluginsUseCase, catalog, prompter),
+			hub.NewUnlinkCommand(libraryUseCase, pluginsUseCase, catalog, prompter),
+			hub.NewRemoveCommand(libraryUseCase, pluginsUseCase, prompter),
 			hub.NewSyncCommand(libraryUseCase),
 			gitimport.NewUpdateCommand(gitImportUseCase, prompter),
 			gitimport.NewRegroupCommand(gitImportUseCase, prompter),
