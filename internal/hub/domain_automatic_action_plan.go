@@ -81,10 +81,7 @@ func (domain AutomaticActionPlanDomain) Reconcile(library *LibraryDomain, source
 				continue
 			}
 			_, inLibrary := library.Plugin(folder)
-			root := library.PluginPath(folder)
-			if source, found := sources[folder]; found {
-				root = source
-			}
+			root := domain.pluginRoot(library, sources, folder)
 			actions := []provider.AutomaticActionVo{}
 			if inLibrary {
 				actions = domain.actionsOf(root)
@@ -172,11 +169,7 @@ func (domain AutomaticActionPlanDomain) listed(actions []provider.AutomaticActio
 func (domain AutomaticActionPlanDomain) reportUnreadable(library *LibraryDomain, sources map[string]string,
 	outcome *AutomaticActionOutcomeVo, assistant provider.Assistant) {
 	for _, folder := range library.PluginNames() {
-		root := library.PluginPath(folder)
-		if source, found := sources[folder]; found {
-			root = source
-		}
-		if !library.GivenTo(folder, assistant) || len(domain.actionsOf(root)) == 0 {
+		if !library.GivenTo(folder, assistant) || len(domain.actionsOf(domain.pluginRoot(library, sources, folder))) == 0 {
 			continue
 		}
 		outcome.notes = append(outcome.notes, fmt.Sprintf("will not run in %s: the automatic actions of %s: %s",
@@ -184,6 +177,14 @@ func (domain AutomaticActionPlanDomain) reportUnreadable(library *LibraryDomain,
 		outcome.statuses[folder] = append(outcome.statuses[folder], AutomaticActionStatusDto{Assistant: assistant,
 			State: AutomaticActionsWillNotRun, Reason: provider.ErrSettingsUnreadable.Error()})
 	}
+}
+
+// pluginRoot is where a plugin folder's files are read from: the source this change copies them from, or the folder.
+func (domain AutomaticActionPlanDomain) pluginRoot(library *LibraryDomain, sources map[string]string, folder string) string {
+	if source, found := sources[folder]; found {
+		return source
+	}
+	return library.PluginPath(folder)
 }
 
 // actionsOf reads a plugin's automatic actions; a plugin whose hooks file cannot be read has none.
