@@ -31,6 +31,8 @@ type RowDto struct {
 	Description string `json:"description,omitempty"`
 	// Repository is the address of the repository an imported skill came from.
 	Repository string `json:"repository,omitempty"`
+	// MissingFiles are files the skill's scripts reach for outside its folder that are not there.
+	MissingFiles []string `json:"missingFiles,omitempty"`
 }
 
 // OverviewDto is the whole overview.

@@ -55,7 +55,7 @@ func (row rowVo) needsAttention() bool {
 			return true
 		}
 	}
-	return len(row.row.Notes) > 0
+	return len(row.row.Notes) > 0 || len(row.row.MissingFiles) > 0
 }
 
 type importStep int

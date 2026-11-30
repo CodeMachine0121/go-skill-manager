@@ -163,3 +163,29 @@ func TestApplication_UpdateAsksAboutEditedSharedFiles(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(overwritten, "clarify is up to date"), "answering about the shared files reports only them")
 	assert.Equal(t, "v2", readFile(t, client))
 }
+
+func TestApplication_ListTellsWhichFilesASkillWillNotFind(t *testing.T) {
+	s := newSession(t)
+	s.write(map[string]string{
+		".claude/skills/contract/SKILL.md":             skillFile("contract"),
+		".claude/skills/contract/scripts/jev_audit.py": "sys.path.insert(0, str(Path(__file__).resolve().parents[3] / \"scripts\"))\n",
+	})
+	s.mustRun("", "add", "contract", "--yes")
+
+	output := s.mustRun("", "ls")
+
+	assert.Contains(t, output, "contract will not find ../../scripts")
+}
+
+func TestApplication_ListNotesScriptsThatCannotBeRead(t *testing.T) {
+	s := newSession(t)
+	s.write(map[string]string{".claude/skills/contract/SKILL.md": skillFile("contract"), ".claude/skills/contract/run.sh": "echo"})
+	s.mustRun("", "add", "contract", "--yes")
+	script := s.path(".skills/contract/run.sh")
+	require.NoError(t, os.Chmod(script, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(script, 0o644) })
+
+	output := s.mustRun("", "ls")
+
+	assert.Contains(t, output, "note: contract: its scripts cannot be read")
+}

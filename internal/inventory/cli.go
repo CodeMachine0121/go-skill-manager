@@ -87,7 +87,10 @@ func (presenter OverviewPresenter) Present(overview OverviewDto) error {
 	for _, row := range overview.Library {
 		presenter.table.Row(presenter.cells(row, overview.Assistants)...)
 		for _, note := range row.Notes {
-			notes = append(notes, row.Name+": "+note)
+			notes = append(notes, "note: "+row.Name+": "+note)
+		}
+		for _, file := range row.MissingFiles {
+			notes = append(notes, row.Name+" will not find "+file)
 		}
 	}
 	if len(overview.Unmanaged) > 0 {
@@ -101,7 +104,7 @@ func (presenter OverviewPresenter) Present(overview OverviewDto) error {
 		return err
 	}
 	for _, note := range notes {
-		fmt.Fprintln(presenter.writer, "note: "+note)
+		fmt.Fprintln(presenter.writer, note)
 	}
 	fmt.Fprintf(presenter.writer, "\n%d in library · %d not in library   ✓ available  ● assistant's own  · absent  ⚠ unusable  ✗ broken\n",
 		len(overview.Library), len(overview.Unmanaged))
