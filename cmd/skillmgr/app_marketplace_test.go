@@ -174,3 +174,45 @@ func TestApplication_MarketplaceImportFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestApplication_UpdateOverwritesAnEditedMarketplaceSkillWhenAsked(t *testing.T) {
+	s := newSession(t)
+	tddURL := repositoryNamed(t, "bob/tdd", map[string]string{"skills/red-green/SKILL.md": skillFile("red-green")})
+	marketplace := repositoryNamed(t, "alice/market", map[string]string{".claude-plugin/marketplace.json": `{"plugins":[` +
+		`{"name":"tdd","source":{"source":"url","url":"` + tddURL + `"}}]}`})
+	s.mustRun("", "add", marketplace, "--yes")
+	require.NoError(t, os.WriteFile(s.path(".skills/red-green/SKILL.md"), []byte("mine\n"), 0o644))
+	work := strings.TrimPrefix(tddURL, "file://")
+	require.NoError(t, os.WriteFile(filepath.Join(work, "skills/red-green/SKILL.md"), []byte(skillFile("red-green")+"v2\n"), 0o644))
+	gitCommit(t, work, "commit", "--quiet", "-am", "v2")
+
+	kept := s.mustRun("", "update")
+	asked := s.mustRun("d\nk\n", "update")
+	keptContent := readFile(t, s.path(".skills/red-green/SKILL.md"))
+	overwritten := s.mustRun("o\n", "update")
+
+	assert.Contains(t, kept, "red-green was skipped because it has local edits")
+	assert.Contains(t, asked, "red-green has local edits and a newer version in the repository")
+	assert.Contains(t, asked, "Files that differ: SKILL.md")
+	assert.Contains(t, asked, "red-green kept as you edited it")
+	assert.Equal(t, "mine\n", keptContent)
+	assert.Contains(t, overwritten, "red-green updated to ")
+	assert.Equal(t, skillFile("red-green")+"v2\n", readFile(t, s.path(".skills/red-green/SKILL.md")))
+}
+
+func TestApplication_SkippingAPluginKeepsTheOtherChoices(t *testing.T) {
+	s := newSession(t)
+	tddURL := repositoryNamed(t, "bob/tdd", map[string]string{
+		"skills/alpha/SKILL.md": skillFile("alpha"), "skills/beta/SKILL.md": skillFile("beta"),
+	})
+	marketplace := repositoryNamed(t, "alice/market", map[string]string{".claude-plugin/marketplace.json": `{"plugins":[` +
+		`{"name":"tdd","source":{"source":"url","url":"` + tddURL + `"}},` +
+		`{"name":"review","source":{"source":"url","url":"file:///nowhere/review.git"}}]}`})
+
+	output := s.mustRun("\n1\n1\n\ny\n", "add", marketplace)
+
+	assert.Contains(t, output, "review was skipped: it could not be downloaded\n")
+	assert.Contains(t, output, "Skills to import:\n  [x] 1) alpha\n  [x] 2) beta\n")
+	assert.True(t, s.exists(".skills/alpha"))
+	assert.False(t, s.exists(".skills/beta"))
+}

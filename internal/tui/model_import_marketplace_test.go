@@ -146,3 +146,17 @@ func TestScreen_ImportTellsAboutAPluginThatIsAnotherMarketplace(t *testing.T) {
 
 	assert.Contains(t, s.view(), "suite is another catalogue; import carol/suite on its own")
 }
+
+func TestScreen_ImportOfAMarketplaceWithOnePluginStillOffersIt(t *testing.T) {
+	tdd := gitRepository(t, "bob/tdd", map[string]string{"skills/red-green/SKILL.md": skillFile("red-green")})
+	market := gitRepository(t, "alice/market", map[string]string{".claude-plugin/marketplace.json": `{"plugins":[` +
+		`{"name":"tdd","source":{"source":"url","url":"` + tdd + `"}}]}`})
+	s := newScreen(t, nil)
+
+	s.press("g")
+	s.typeText(market)
+	s.press("enter")
+
+	assert.Contains(t, s.view(), "● Plugins")
+	assert.Regexp(t, `\[x\] tdd\s+bob/tdd`, s.view())
+}

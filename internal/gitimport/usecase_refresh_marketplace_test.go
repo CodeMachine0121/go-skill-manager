@@ -158,12 +158,15 @@ func TestGitImportUseCase_RefreshWhenTheMarketplaceCannotBeReached(t *testing.T)
 
 func TestGitImportUseCase_RefreshOfAnEditedMarketplaceSkill(t *testing.T) {
 	tests := []struct {
-		name           string
-		policy         EditPolicy
-		expectedStatus RefreshStatus
+		name            string
+		policy          EditPolicy
+		expectedStatus  RefreshStatus
+		expectedContent string
 	}{
 		{name: "kept without asking", policy: PolicyKeep, expectedStatus: StatusKeptLocalEdits},
 		{name: "reported for the developer to decide", policy: PolicyAsk, expectedStatus: StatusConflict},
+		{name: "overwritten when the developer says so", policy: PolicyOverwrite, expectedStatus: StatusUpdated,
+			expectedContent: skillFile("red-green", "Red green v2")},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -179,7 +182,10 @@ func TestGitImportUseCase_RefreshOfAnEditedMarketplaceSkill(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, testCase.expectedStatus, itemOf(report, "red-green").Status)
-			assert.Equal(t, "edited by the developer\n", readFile(t, skillPath))
+			if testCase.expectedContent == "" {
+				testCase.expectedContent = "edited by the developer\n"
+			}
+			assert.Equal(t, testCase.expectedContent, readFile(t, skillPath))
 		})
 	}
 }
