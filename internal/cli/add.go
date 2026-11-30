@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -32,6 +33,7 @@ type addOptions struct {
 	skills     []string
 	plugins    []string
 	as         string
+	pluginAs   string
 	from       string
 	ref        string
 	dryRun     bool
@@ -64,6 +66,7 @@ func NewAddCommand(dependencies AddDependencies) *cobra.Command {
 	flags.StringSliceVar(&options.skills, "skills", nil, "names of the skills to take in from a folder or repository")
 	flags.StringSliceVar(&options.plugins, "plugins", nil, "names of the plugins to take from a marketplace")
 	flags.StringVar(&options.as, "as", "", "take the skill in under a different name")
+	flags.StringVar(&options.pluginAs, "plugin-as", "", "keep the plugin's skills in a library folder of this name instead of the plugin's own")
 	flags.StringVar(&options.from, "from", "", "when several assistants have the named skill, take it from this one")
 	flags.StringVar(&options.ref, "ref", "", "branch or tag of the repository")
 	flags.BoolVar(&options.dryRun, "dry-run", false, "show what would change without changing anything")
@@ -124,8 +127,10 @@ func (flow addFlow) addExisting(ctx context.Context, request adoption.ResolveReq
 	if err != nil {
 		return err
 	}
-	return flow.apply(func(dryRun bool) (hub.ChangeReportDto, error) {
-		return flow.dependencies.Adoption.Adopt(ctx, adoption.AdoptionRequest{Candidates: candidates, Assistants: assistants, As: flow.options.as, DryRun: dryRun})
+	return flow.applyInPluginFolder(func(dryRun bool, pluginAs string) (hub.ChangeReportDto, error) {
+		return flow.dependencies.Adoption.Adopt(ctx, adoption.AdoptionRequest{
+			Candidates: candidates, Assistants: assistants, As: flow.options.as, PluginAs: pluginAs, DryRun: dryRun,
+		})
 	})
 }
 
@@ -164,9 +169,9 @@ func (flow addFlow) addFromRepository(ctx context.Context, reference string) err
 	if err != nil {
 		return err
 	}
-	return flow.apply(func(dryRun bool) (hub.ChangeReportDto, error) {
+	return flow.applyInPluginFolder(func(dryRun bool, pluginAs string) (hub.ChangeReportDto, error) {
 		return flow.dependencies.GitImport.Import(ctx, gitimport.ImportRequest{
-			Preview: preview, Names: chosen, Assistants: assistants, As: flow.options.as, DryRun: dryRun,
+			Preview: preview, Names: chosen, Assistants: assistants, As: flow.options.as, PluginAs: pluginAs, DryRun: dryRun,
 		})
 	})
 }
@@ -296,6 +301,30 @@ func (flow addFlow) chooseAssistants(preselected []provider.Assistant) ([]provid
 		return provider.NewAssistants(flow.options.assistants)
 	}
 	return flow.dependencies.Prompter.ChooseAssistants("Give the skills to:", flow.dependencies.Catalog.Assistants(), preselected)
+}
+
+// applyInPluginFolder applies a change that may keep skills in a plugin folder. When the folder's name is taken, it
+// asks for another one when someone can answer, and otherwise says which option gives it.
+func (flow addFlow) applyInPluginFolder(change func(dryRun bool, pluginAs string) (hub.ChangeReportDto, error)) error {
+	pluginAs := flow.options.pluginAs
+	for {
+		err := flow.apply(func(dryRun bool) (hub.ChangeReportDto, error) { return change(dryRun, pluginAs) })
+		if !errors.Is(err, hub.ErrPluginFolderTaken) {
+			return err
+		}
+		if !flow.dependencies.Prompter.Interactive() {
+			return fmt.Errorf("%w; pass --plugin-as <folder> to keep the plugin under another folder name", err)
+		}
+		answer, askErr := flow.dependencies.Prompter.Ask("Keep this plugin's skills in which library folder instead?")
+		if askErr != nil {
+			return askErr
+		}
+		if answer == "" {
+			fmt.Fprintln(flow.out, "Nothing changed.")
+			return nil
+		}
+		pluginAs = answer
+	}
 }
 
 // apply previews the change, asks for confirmation when someone can answer, then makes it.

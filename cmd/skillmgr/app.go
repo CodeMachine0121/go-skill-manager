@@ -95,6 +95,7 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 			hub.NewRemoveCommand(libraryUseCase, prompter),
 			hub.NewSyncCommand(libraryUseCase),
 			gitimport.NewUpdateCommand(gitImportUseCase, prompter),
+			gitimport.NewRegroupCommand(gitImportUseCase, prompter),
 			tui.NewScreenCommand(screen, request.Interactive, request.Output),
 		},
 	})
