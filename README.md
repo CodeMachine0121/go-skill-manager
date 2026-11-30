@@ -86,7 +86,7 @@ Every command that changes something accepts `--dry-run`. `add` previews and ask
 
 Skills often run scripts that reach for files their plugin shares between its skills (a `scripts/` folder at the plugin's top, for example). So a skill from a plugin is kept inside a library folder named after the plugin, at the same place as in the plugin, next to the plugin's shared files; assistants still see it by its own name. When a skill's script reaches for a file that is not there even so, `add`, `ls` and the interactive screen say which one ("will not find …"). Scripts are only read, never run.
 
-From a plugin, skillmgr takes **skills and slash commands only**. Hooks, MCP / tool-server settings and helper agents are reported as "not included".
+From a plugin, skillmgr takes **skills, slash commands and automatic actions (hooks)**. A plugin's hooks are set up, at the user level, in every assistant its skills are given to — Claude Code, Codex and Antigravity each in their own form — and follow the skills through link, unlink, update, remove and sync; the preview lists every change, and the overview says where an action will not run and why. MCP / tool-server settings and helper agents are reported as "not included".
 
 Every library skill states a `name` and a `description` so all three assistants can read it (Codex requires the name). skillmgr fills in a missing name for skills it owns; it never edits files of a linked skill and instead tells you which assistant cannot use it.
 
@@ -140,5 +140,5 @@ Design and requirements: [`DESIGN.md`](DESIGN.md) and [`.sdd/`](.sdd/). Coding r
 ## Known limitations
 
 - Antigravity's handling of symlinked skill folders is not documented and has not been verified against a running Antigravity CLI. If Antigravity does not pick up linked skills, point it at the library through its `skills.json` manifest instead.
-- Only skills and slash commands are shared between assistants; hooks, MCP settings and helper agents are not translated.
+- Skills, slash commands and hooks are shared between assistants; MCP settings and helper agents are not translated. A hook whose moment or tool an assistant lacks is reported as "will not run" there.
 - Only personal (home-folder) skills are managed; per-project skill folders are not.

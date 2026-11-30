@@ -28,8 +28,8 @@
 ### 1.1 範圍
 
 - **支援的 provider**：Claude Code、Codex、Antigravity CLI。
-- **只管 skill**：Plugin 只取出其中的 skills，slash commands 轉成 skill；hooks、MCP、subagents 不處理，匯入時列出告知。
-- **非目標（本版）**：Profile、project scope、hooks / MCP / subagents 的跨 provider 轉換。
+- **skill 與自動動作**：Plugin 取出其中的 skills，slash commands 轉成 skill；plugin 的 hooks（自動動作）在 skill 交給 assistant 時一併設定到該 assistant 的使用者層級設定（見 §4.4）；MCP、subagents 不處理，匯入時列出告知。
+- **非目標（本版）**：Profile、project scope、MCP / subagents 的跨 provider 轉換。
 
 ---
 
@@ -238,7 +238,25 @@ sequenceDiagram
 |---|---|
 | `skills/*/SKILL.md` | 收進 Hub。本機 plugin → linked；GitHub plugin → owned |
 | `commands/*.md` | 轉成 generated skill，命名為 `<plugin>--<command>`：`description` 沿用 command 的 description；`$ARGUMENTS` / `$1` 等佔位符改寫為「使用者在指令後提供的參數」的文字說明 |
-| `hooks/`、`.mcp.json`、`agents/`、`CLAUDE.md`、LSP 等 | 不處理，匯入時列出「以下元件未納入」 |
+| `hooks/hooks.json` | 自動動作：隨 plugin 資料夾保留，skill 交給 assistant 時設定到該 assistant（見 §4.4） |
+| `.mcp.json`、`agents/`、`CLAUDE.md`、LSP 等 | 不處理，匯入時列出「以下元件未納入」 |
+
+### 4.4 Plugin 的自動動作（hooks）
+
+Plugin 作者以 Claude Code 的形式寫一次自動動作（`hooks/hooks.json`），skillmgr 依各 assistant 的方式設定在**使用者層級**，從不碰專案層級設定。
+
+- **何時存在**：某 assistant 只要還連著該 plugin 的任一 skill，就有它的自動動作；最後一個 skill 拿走或從 library 移除時移除。該 assistant 若已用自己的 plugin 機制裝了同名 plugin，則不重複設定。
+- **一律在預覽中確認**：每個「將啟用 / 將變更 / 將關閉 / 將補回 / 將移除殘留 / 不會生效（原因）」都與 skill 的變更列在同一個預覽。
+- **同步方式**：每次變更都在最後以「library 變更後應有的狀態」對照「各 assistant 設定裡 skillmgr 寫過的部分」重新計算（reconcile），所以 add、link、unlink、remove、update、regroup、sync 自動一致。使用者手動改過的部分在更新時以 plugin 版本取代，預覽會註明。
+- **只動自己的**：Claude Code 與 Codex 以指令開頭的 `CLAUDE_PLUGIN_ROOT='<plugin 資料夾>' ` 辨識；Antigravity 以具名 hook `skillmgr:<plugin 資料夾>` 辨識。registry 的 `plugins.<folder>.automaticActions` 記下每個 assistant 上次寫入的指紋，用來分辨手動修改。
+
+| Assistant | 設定檔 | 做法 |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` 的 `hooks` | 原樣寫入，`${CLAUDE_PLUGIN_ROOT}` 換成 plugin 資料夾 |
+| Codex | `~/.codex/hooks.json` | 同形；工具時機經 `skillmgr relay codex`，把 `apply_patch` 拆成每個檔案一次 `Write`/`Edit` 呼叫。Codex 需使用者在 `/hooks` 信任後才執行，skillmgr 會提醒 |
+| Antigravity | `~/.gemini/config/hooks.json` | 全部經 `skillmgr relay antigravity` 轉換呼叫與回覆；工具後回報的問題排入佇列，在下一次 `PreInvocation` 交給 assistant。沒有對應時機或工具的自動動作標示「不會生效」 |
+
+`skillmgr relay` 只在 assistant 呼叫時執行作者的指令（與 assistant 直接安裝 plugin 時相同），管理 library 時從不執行 plugin 的任何內容。
 
 ---
 
@@ -395,7 +413,7 @@ skill-manager/
 | **M1 — Hub 與收編** | `~/.skills` 與 registry；三個 provider 的掃描與 symlink；`add <name>`（搬移 / linked 規則、回滾）；`link` / `unlink` / `remove`；`ls`。實測 Antigravity 是否跟隨 symlink。 |
 | **M2 — GitHub 匯入** | URL 解析、clone、偵測、選 skill 與 provider、`update`（含本機修改偵測）。 |
 | **M3 — Plugin 與 TUI** | Plugin 取 skills、commands → skill、`sync`；Bubble Tea 矩陣。 |
-| 之後 | Profile（一次切換一組 provider 連結）、project scope、hooks / MCP 的跨 provider 轉換。 |
+| 之後 | Profile（一次切換一組 provider 連結）、project scope、MCP 的跨 provider 轉換。 |
 
 ---
 
