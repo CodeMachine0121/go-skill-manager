@@ -14,7 +14,6 @@ const (
 
 // Bundle parts that are never taken in, in the order they are reported.
 const (
-	ExcludedHooks           = "hooks"
 	ExcludedToolServers     = "tool-server settings"
 	ExcludedHelperAgents    = "helper agents"
 	ExcludedLanguageServers = "language-server settings"

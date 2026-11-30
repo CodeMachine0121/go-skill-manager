@@ -31,7 +31,6 @@ var (
 		label string
 		paths []string
 	}{
-		{ExcludedHooks, []string{filepath.Join("hooks", "hooks.json"), "hooks.json"}},
 		{ExcludedToolServers, []string{".mcp.json", "mcp.json", "mcp_config.json"}},
 		{ExcludedHelperAgents, []string{"agents"}},
 		{ExcludedLanguageServers, []string{".lsp.json"}},

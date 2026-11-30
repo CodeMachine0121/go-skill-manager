@@ -239,7 +239,7 @@ func TestApplication_AddAFolderWithABundle(t *testing.T) {
 
 	output := s.mustRun("", "add", "~/work/sdd-skills", "--assistants", "claude", "--yes")
 
-	assert.Contains(t, output, "not included: hooks, tool-server settings, helper agents")
+	assert.Contains(t, output, "not included: tool-server settings, helper agents")
 	assert.True(t, s.exists(".skills/sdd-skills--review/SKILL.md"))
 	assert.True(t, s.exists(".claude/skills/prd"))
 }

@@ -19,8 +19,10 @@ import (
 	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/git"
 	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/registrystore"
+	"github.com/CodeMachine0121/go-skill-manager/internal/infrastructure/shell"
 	"github.com/CodeMachine0121/go-skill-manager/internal/inventory"
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
+	"github.com/CodeMachine0121/go-skill-manager/internal/relay"
 	"github.com/CodeMachine0121/go-skill-manager/internal/terminal"
 	"github.com/CodeMachine0121/go-skill-manager/internal/tui"
 )
@@ -39,8 +41,12 @@ type applicationRequest struct {
 	HomeDirectory string
 	Input         io.Reader
 	Output        io.Writer
+	// ErrorOutput receives what must reach the caller's standard error untouched, such as an automatic action's report.
+	ErrorOutput   io.Writer
 	Interactive   bool
 	GitExecutable string
+	// Executable is this program's path, which assistants run to relay automatic actions.
+	Executable string
 }
 
 // configurationFile is ~/.skills/.skillmgr/config.json.
@@ -67,7 +73,14 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	}
 	catalog := provider.NewCatalogDomain(request.HomeDirectory, overrides)
 	registry := registrystore.NewRegistryRepository(filepath.Join(metadata, "registry.json"))
-	libraryUseCase := hub.NewLibraryUseCase(registry, catalog, library)
+	libraryUseCase := hub.NewLibraryUseCase(registry, catalog, library,
+		provider.NewClaudeAutomaticActionForm(request.HomeDirectory, library),
+		provider.NewCodexAutomaticActionForm(request.HomeDirectory, library, request.Executable),
+		provider.NewAntigravityAutomaticActionForm(request.HomeDirectory, request.Executable))
+	relayCommand := relay.NewRelayCommand(relay.NewRelayUseCase(shell.NewCommandProxy(), filepath.Join(metadata, "relay")))
+	// An assistant reads the relay's answers as written: no home abbreviation, and reports on standard error.
+	relayCommand.SetOut(request.Output)
+	relayCommand.SetErr(request.ErrorOutput)
 	adoptionUseCase := adoption.NewAdoptionUseCase(catalog, libraryUseCase)
 	gitImportUseCase := gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy(request.GitExecutable), libraryUseCase, filepath.Join(metadata, "cache"))
 	inventoryUseCase := inventory.NewInventoryUseCase(catalog, libraryUseCase)
@@ -97,6 +110,7 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 			gitimport.NewUpdateCommand(gitImportUseCase, prompter),
 			gitimport.NewRegroupCommand(gitImportUseCase, prompter),
 			tui.NewScreenCommand(screen, request.Interactive, request.Output),
+			relayCommand,
 		},
 	})
 	root.SetIn(request.Input)

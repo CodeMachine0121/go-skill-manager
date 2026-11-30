@@ -110,7 +110,7 @@ func TestGitImportUseCase_ImportABundle(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, skill.SourceKindBundle, preview.Kind)
-	assert.Equal(t, []string{skill.ExcludedHooks, skill.ExcludedToolServers, skill.ExcludedHelperAgents}, preview.Excluded)
+	assert.Equal(t, []string{skill.ExcludedToolServers, skill.ExcludedHelperAgents}, preview.Excluded)
 	require.Len(t, preview.Commands, 1)
 	assert.Equal(t, "sdd-skills--review", preview.Commands[0].Name)
 	record := env.saved(t)

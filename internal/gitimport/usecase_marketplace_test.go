@@ -104,7 +104,7 @@ func TestGitImportUseCase_ChooseBundles(t *testing.T) {
 				env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green"))
 				env.servesAt(t, reviewURL, "", commitTwo, reviewRepository())
 			},
-			expectedSkills: []string{"red-green", "pr-review"}, expectedExcluded: []string{skill.ExcludedHooks}, expectedClones: 3,
+			expectedSkills: []string{"red-green", "pr-review"}, expectedExcluded: nil, expectedClones: 3,
 		},
 		{
 			name: "no names takes every supported plugin", plugins: tddEntry + "," + reviewEntry + `,{"name":"lint","source":{"source":"npm"}}`,
@@ -112,7 +112,7 @@ func TestGitImportUseCase_ChooseBundles(t *testing.T) {
 				env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green"))
 				env.servesAt(t, reviewURL, "", commitTwo, reviewRepository())
 			},
-			expectedSkills: []string{"red-green", "pr-review"}, expectedExcluded: []string{skill.ExcludedHooks}, expectedClones: 3,
+			expectedSkills: []string{"red-green", "pr-review"}, expectedExcluded: nil, expectedClones: 3,
 		},
 		{
 			name: "a plugin that is one folder of a repository", plugins: docsEntry, chosen: []string{"docs"},
@@ -128,7 +128,7 @@ func TestGitImportUseCase_ChooseBundles(t *testing.T) {
 			arrange: func(t *testing.T, env environment) {
 				env.servesAt(t, tddURL, "v1.2", commitTwo, tddRepository("Version 1.2"))
 			},
-			expectedSkills: []string{"red-green"}, expectedExcluded: []string{skill.ExcludedHooks}, expectedClones: 2,
+			expectedSkills: []string{"red-green"}, expectedExcluded: nil, expectedClones: 2,
 		},
 		{
 			name: "plugins inside and outside the marketplace's repository together", plugins: `{"name":"local","source":"./plugins/local"},` + tddEntry,
@@ -136,7 +136,7 @@ func TestGitImportUseCase_ChooseBundles(t *testing.T) {
 			arrange: func(t *testing.T, env environment) {
 				env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green"))
 			},
-			expectedSkills: []string{"kept", "red-green"}, expectedExcluded: []string{skill.ExcludedHooks}, expectedClones: 2,
+			expectedSkills: []string{"kept", "red-green"}, expectedExcluded: nil, expectedClones: 2,
 		},
 		{
 			name: "a plugin pointing back at the marketplace's own repository", plugins: `{"name":"sdd-skills","source":{"source":"url","url":"https://github.com/Vercel-Labs/agent-skills"}}`,
@@ -149,7 +149,7 @@ func TestGitImportUseCase_ChooseBundles(t *testing.T) {
 				env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green"))
 				env.servesAt(t, "https://github.com/carol/suite.git", "", commitTwo, marketplaceFile(tddEntry))
 			},
-			expectedSkills: []string{"red-green"}, expectedExcluded: []string{skill.ExcludedHooks}, expectedClones: 3,
+			expectedSkills: []string{"red-green"}, expectedExcluded: nil, expectedClones: 3,
 		},
 		{
 			name: "two plugins in one repository download it once",
@@ -176,7 +176,7 @@ func TestGitImportUseCase_ChooseBundles(t *testing.T) {
 				env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green"))
 				env.servesAt(t, reviewURL, "", commitTwo, map[string]string{"skills/pr-review/SKILL.md": skillFile("pr-review", "Review"), "hooks.json": "{}"})
 			},
-			expectedSkills: []string{"red-green", "pr-review"}, expectedExcluded: []string{skill.ExcludedHooks}, expectedClones: 3,
+			expectedSkills: []string{"red-green", "pr-review"}, expectedExcluded: nil, expectedClones: 3,
 		},
 		{
 			name: "slash commands are named after their plugin", plugins: tddEntry + "," + reviewEntry,

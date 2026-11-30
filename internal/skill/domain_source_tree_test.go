@@ -55,7 +55,7 @@ func TestSourceTreeDomain_Inspect(t *testing.T) {
 			expectedBundle:   "sdd-skills",
 			expectedSkills:   []string{"skills/prd"},
 			expectedCommands: []string{"review"},
-			expectedExcluded: []string{ExcludedHooks, ExcludedToolServers, ExcludedHelperAgents},
+			expectedExcluded: []string{ExcludedToolServers, ExcludedHelperAgents},
 		},
 		{
 			name:           "a bundle manifest without a name is named after its folder",
@@ -82,7 +82,7 @@ func TestSourceTreeDomain_Inspect(t *testing.T) {
 			expectedKind:     SourceKindMarketplace,
 			expectedSkills:   []string{"plugins/one/skills/a"},
 			expectedCommands: []string{"go"},
-			expectedExcluded: []string{ExcludedHooks},
+			expectedExcluded: nil,
 		},
 		{
 			name:         "a marketplace with nothing usable",
@@ -101,7 +101,7 @@ func TestSourceTreeDomain_Inspect(t *testing.T) {
 			expectedKind:     SourceKindBundle,
 			expectedBundle:   "sdd-skills",
 			expectedSkills:   []string{"skills/commit", "skills/prd"},
-			expectedExcluded: []string{ExcludedHooks},
+			expectedExcluded: nil,
 		},
 		{
 			name: "a marketplace that only lists remote plugins falls back to the skills in the repository",

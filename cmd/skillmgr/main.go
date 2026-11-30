@@ -4,12 +4,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"runtime/debug"
 
 	"golang.org/x/term"
+
+	"github.com/CodeMachine0121/go-skill-manager/internal/relay"
 )
 
 // version is stamped at build time with -ldflags "-X main.version=..."; left empty, the module version Go
@@ -27,6 +30,10 @@ func main() {
 	if build, ok := debug.ReadBuildInfo(); ok {
 		moduleVersion = build.Main.Version
 	}
+	executable, err := os.Executable()
+	if err != nil {
+		executable = "skillmgr"
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	application, err := newApplication(applicationRequest{
 		Context:       ctx,
@@ -35,8 +42,10 @@ func main() {
 		HomeDirectory: homeDirectory,
 		Input:         os.Stdin,
 		Output:        os.Stdout,
+		ErrorOutput:   os.Stderr,
 		Interactive:   term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())),
 		GitExecutable: "git",
+		Executable:    executable,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "skillmgr:", err)
@@ -45,6 +54,10 @@ func main() {
 	}
 	err = application.ExecuteContext(ctx)
 	stop()
+	var exit relay.ExitError
+	if errors.As(err, &exit) {
+		os.Exit(exit.Code)
+	}
 	if err != nil {
 		os.Exit(1)
 	}

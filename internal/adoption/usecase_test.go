@@ -246,7 +246,7 @@ func TestAdoptionUseCase_BundleFolderWithSlashCommands(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, skill.SourceKindBundle, resolution.Kind)
-	assert.Equal(t, []string{skill.ExcludedHooks, skill.ExcludedToolServers, skill.ExcludedHelperAgents}, resolution.Excluded)
+	assert.Equal(t, []string{skill.ExcludedToolServers, skill.ExcludedHelperAgents}, resolution.Excluded)
 	assert.Equal(t, resolved(t, filepath.Join(bundle, "skills/prd")), linkTarget(t, filepath.Join(env.library, "prd")))
 	generated := readFile(t, filepath.Join(env.library, "sdd-skills--review/SKILL.md"))
 	assert.Contains(t, generated, "name: sdd-skills--review\n")

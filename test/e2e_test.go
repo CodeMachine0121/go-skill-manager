@@ -142,7 +142,7 @@ func TestEndToEnd_ImportedContentIsNeverRunAndWritesStayInPlace(t *testing.T) {
 	require.NoError(t, os.Chmod(filepath.Join(repository, "skills/setup/scripts/install.sh"), 0o755))
 	write(t, filepath.Join(repository, "commands/hook.md"), "---\ndescription: Hook\n---\n$(touch "+marker+")\n")
 	write(t, filepath.Join(repository, "plugin.json"), `{"name":"tools"}`)
-	write(t, filepath.Join(repository, "hooks.json"), `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch `+marker+`"}]}]}}`)
+	write(t, filepath.Join(repository, "hooks/hooks.json"), `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch `+marker+`"}]}]}}`)
 	for _, arguments := range [][]string{{"init", "--quiet"}, {"add", "."}, {"commit", "--quiet", "-m", "initial"}} {
 		command := exec.Command("git", append([]string{"-C", repository}, arguments...)...)
 		command.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@e", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@e", "GIT_CONFIG_GLOBAL=/dev/null")
@@ -165,7 +165,7 @@ func TestEndToEnd_ImportedContentIsNeverRunAndWritesStayInPlace(t *testing.T) {
 	}
 
 	assert.NoFileExists(t, marker)
-	allowed := []string{".skills", ".claude", ".agents", ".gemini"}
+	allowed := []string{".skills", ".claude", ".agents", ".gemini", ".codex"}
 	for path := range files(t, home) {
 		if before[path] {
 			continue
@@ -176,5 +176,9 @@ func TestEndToEnd_ImportedContentIsNeverRunAndWritesStayInPlace(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(home, "Documents/keep.txt"))
 	require.NoError(t, err)
 	assert.Equal(t, "untouched", string(content))
-	assert.Contains(t, outputs[0], "not included: hooks")
+	assert.Contains(t, outputs[0], "turn on in Claude Code, for tools: when a session starts")
+	settings, err := os.ReadFile(filepath.Join(home, ".claude/settings.json"))
+	require.NoError(t, err)
+	assert.Contains(t, string(settings), "touch "+marker, "the automatic action is set up, never run")
+	assert.Contains(t, outputs[0], "only after you trust them in Codex")
 }
