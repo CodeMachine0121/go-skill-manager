@@ -83,6 +83,22 @@
       },
       "providers": ["claude", "antigravity"]
     },
+    "red-green": {
+      "kind": "owned",
+      "origin": {
+        "type": "repository",
+        "repository": "https://github.com/bob/tdd-plugin.git",
+        "reference": "v1.2",
+        "commit": "2c4e6a8",
+        "subpath": "plugins/tdd/skills/red-green",
+        "bundle": "tdd",
+        "bundlePath": "plugins/tdd",
+        "marketplace": "https://github.com/alice/market.git",
+        "marketplaceReference": "",
+        "contentHash": "sha256:…"
+      },
+      "providers": ["claude"]
+    },
     "sdd-skills--review": {
       "kind": "generated",
       "origin": { "type": "command", "file": "/Users/james/.../sdd-skills/commands/review.md", "sourceHash": "sha256:…" },
@@ -96,6 +112,8 @@
 ```
 
 `managedLinks` 記錄 skillmgr 建立的每一條 symlink，移除時只動這份清單內的項目。
+
+從 marketplace 的 plugin 匯入的 skill，`repository` / `reference` / `commit` 記的是 **plugin 所在的 repo**，另外記下 `marketplace`（與其 `marketplaceReference`）、plugin 名稱 `bundle`，以及 plugin 在 repo 內的資料夾 `bundlePath`；`update` 靠這些重新讀 marketplace、找到 plugin 現在的位置。
 
 ---
 
@@ -182,12 +200,20 @@ sequenceDiagram
 | 根目錄 `SKILL.md` | 單一 skill |
 | `skills/*/SKILL.md`、`.claude/skills/*`、`.agents/skills/*`，或深度 ≤ 3 的 `*/SKILL.md` | Skill 集合 |
 | `.claude-plugin/plugin.json`、`.codex-plugin/`、`.antigravity-plugin/`、`gemini-extension.json` | Plugin：取出 skills 與 commands |
-| `.claude-plugin/marketplace.json`、`.agents/plugins/marketplace.json` | Marketplace：先列出 plugin 讓使用者選 |
+| `.claude-plugin/marketplace.json`、`.agents/plugins/marketplace.json`（至少列出一個 plugin） | Marketplace：先列出 plugin 讓使用者選（見下） |
 | 以上皆無 | 不是 skill repo，報錯並清除 cache |
 
 掃描排除 `.git`、`node_modules`、`vendor`，只做靜態分析，不執行 repo 內任何程式。
 
-**更新**：`skillmgr update` 重新拉取並比對。若 Hub 裡的內容被使用者改過（hash 與紀錄不同），列出差異並詢問要覆蓋、保留或略過。
+**Marketplace**：清單上的 plugin 可以放在 marketplace 自己的 repo 裡（字串路徑），也可以放在別處：`{"source":"github","repo":…}`、`{"source":"url","url":…}`、`{"source":"git-subdir","url"|"repo":…,"path":…}`，皆可加 `ref` 或 `sha`（`sha` 優先）。
+
+1. 所有 marketplace 都先列 plugin（名稱、說明、位置）讓使用者勾選，預設全選；指令可用 `--plugins` 事先指定，沒辦法詢問時全部都收。不是 git repo 的來源（例如 `npm`）列出但不能選，標示「not supported」。
+2. 只下載勾選的 plugin，同一個位置（repo + ref）只下載一次；指回 marketplace 自己 repo 的 plugin 不再下載。
+3. 勾選的 plugin 本身又是 marketplace：不往下找，提示另外匯入那個 repo。
+4. 有 plugin 下載不到：詢問「略過它們」或「取消匯入」；沒辦法詢問（含 `--yes`）就整次取消；全部都下載不到直接取消。
+5. 之後與一般匯入相同：挑 skill / slash command、選 provider、預覽、套用。不同 plugin 的同名 skill 照同名規則處理。
+
+**更新**：`skillmgr update` 重新拉取並比對。若 Hub 裡的內容被使用者改過（hash 與紀錄不同），列出差異並詢問要覆蓋、保留或略過。從 marketplace 來的 skill 每次都**先讀 marketplace 現在的清單**：plugin 換了位置或固定到別的版本就跟著換（並提示 `tdd moved to …` / `tdd now follows v1.0 instead of …`）；plugin 不在清單上就保留 Hub 裡的那份並告知；marketplace 或 plugin 的 repo 連不到則告知、不更動。
 
 ### 4.3 Plugin 的處理
 
@@ -290,12 +316,13 @@ skillmgr ls [--missing P] [--provider P] [--unmanaged] [--json]
 
 skillmgr add [<name> | <path> | <owner/repo> | <github-url>]
              [--providers claude,codex,antigravity] [--as <new-name>] [--yes]
+             [--plugins <plugin>,…]   # marketplace: plugins to take
 
 skillmgr link   <skill> --to   claude,codex,antigravity
 skillmgr unlink <skill> --from codex
 
 skillmgr remove <skill> [--restore]   # unlink everywhere; delete or move back
-skillmgr update [<skill>]             # refresh GitHub-sourced skills
+skillmgr update [<skill>]             # refresh GitHub-sourced skills (marketplace skills follow the marketplace)
 skillmgr sync                         # regenerate commands, repair broken links
 ```
 

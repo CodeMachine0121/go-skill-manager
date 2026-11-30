@@ -11,7 +11,7 @@ Some repositories are a **bundle catalogue** (a "marketplace"): a list of assist
 - A bundle kept somewhere other than a repository is listed but cannot be chosen, and is marked as not supported.
 - A chosen bundle that is itself another catalogue is not followed; the developer is told to import that catalogue on its own.
 - When a chosen bundle cannot be downloaded, the developer is told which one and why, and chooses between skipping it and cancelling the whole import; when nobody can be asked, the whole import is cancelled; when no chosen bundle can be downloaded, the import is cancelled without asking.
-- Two chosen bundles holding a skill of the same name follow the existing same-name rule: the first enters, the developer is asked to rename or skip the second.
+- Two chosen bundles holding a skill of the same name follow the existing same-name rule: the first enters, the second is not taken and the developer is told to take it in under another name.
 - Refreshing skills that came from a catalogue first reads the catalogue as it is now: a bundle that moved is refreshed from its new place, a bundle fixed to a version is brought to that version, and a bundle no longer listed keeps its library copy; the developer is told about each of these.
 - Refreshing never stops to ask when a catalogue or a bundle cannot be reached; it reports it and carries on with the rest. The existing rule for skills the developer edited still applies.
 - Existing principles still hold: nothing a repository contains is ever run; only skills and slash commands are taken from a bundle, and the other parts are listed as not taken; every change can be previewed first and is undone if it fails.
@@ -53,7 +53,7 @@ Each example lists **only** the data that affects the behavior — nothing more.
 ### Rule: Same-name skills in different bundles
 | # | Given (only relevant data) | When | Then |
 |---|---|---|---|
-| 1 (exception) | Bundles "tdd" and "review" both hold skill "checklist"; both chosen | The developer imports | The first enters as usual; for the second, the developer is asked to rename or skip it, as with any name already in the library |
+| 1 (exception) | Bundles "tdd" and "review" both hold skill "checklist"; both chosen | The developer imports | The first enters as usual; the second is not taken and the developer is told to take it in under another name, as with any name already in the library |
 | 2 (boundary) | Both bundles have slash command "go" | The developer imports | No clash: each is named after its bundle: "tdd--go" and "review--go" |
 
 ### Rule: Refreshing skills that came from a catalogue (the catalogue is read first, every time)
