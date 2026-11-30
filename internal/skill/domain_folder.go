@@ -53,6 +53,25 @@ func (folder FolderDomain) ContentHash() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return contentHashOf(files), nil
+}
+
+// ContentHashAs is the content hash this folder would have once taken into the library under name: SKILL.md is
+// counted with its stated name rewritten to name, as the library does when the two differ.
+func (folder FolderDomain) ContentHashAs(name NameVo) (string, error) {
+	files, err := folder.fileDigests()
+	if err != nil {
+		return "", err
+	}
+	if document, err := folder.Document(); err == nil && document.Name() != name.String() {
+		sum := sha256.Sum256(document.WithName(name).Bytes())
+		files[DocumentFileName] = hex.EncodeToString(sum[:])
+	}
+	return contentHashOf(files), nil
+}
+
+// contentHashOf combines per-file digests, keyed by relative path, into one fingerprint.
+func contentHashOf(files map[string]string) string {
 	paths := make([]string, 0, len(files))
 	for path := range files {
 		paths = append(paths, path)
@@ -65,7 +84,7 @@ func (folder FolderDomain) ContentHash() (string, error) {
 		hash.Write([]byte(files[path]))
 		hash.Write([]byte{0})
 	}
-	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
+	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
 }
 
 // ChangedFiles lists relative paths whose content differs between the two folders, or exists in only one.

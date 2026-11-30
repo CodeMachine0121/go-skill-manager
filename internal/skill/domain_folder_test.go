@@ -135,3 +135,42 @@ func TestFolderDomain_Name(t *testing.T) {
 		})
 	}
 }
+
+func TestFolderDomain_ContentHashAs(t *testing.T) {
+	tests := []struct {
+		name     string
+		document string
+	}{
+		{name: "a skill that already states the name", document: "---\nname: prd\ndescription: d\n---\nBody\n"},
+		{name: "a skill that states another name", document: "---\nname: other\ndescription: d\n---\nBody\n"},
+		{name: "a skill that states no name", document: "---\ndescription: d\n---\nBody\n"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			name, err := NewNameVo("prd")
+			require.NoError(t, err)
+			upstream := t.TempDir()
+			writeTree(t, upstream, map[string]string{"SKILL.md": testCase.document, "scripts/run.sh": "x"})
+			document, err := NewFolderDomain(upstream).Document()
+			require.NoError(t, err)
+			library := t.TempDir()
+			writeTree(t, library, map[string]string{"SKILL.md": string(document.WithName(name).Bytes()), "scripts/run.sh": "x"})
+			expected, err := NewFolderDomain(library).ContentHash()
+			require.NoError(t, err)
+
+			actual, err := NewFolderDomain(upstream).ContentHashAs(name)
+
+			require.NoError(t, err)
+			assert.Equal(t, expected, actual)
+		})
+	}
+}
+
+func TestFolderDomain_ContentHashAsOfAMissingFolder(t *testing.T) {
+	name, err := NewNameVo("prd")
+	require.NoError(t, err)
+
+	_, err = NewFolderDomain(filepath.Join(t.TempDir(), "missing")).ContentHashAs(name)
+
+	assert.Error(t, err)
+}
