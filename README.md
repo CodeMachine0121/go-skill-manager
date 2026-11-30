@@ -62,13 +62,14 @@ Run `skillmgr` with no arguments in a terminal to open the interactive screen.
 | `skillmgr ls` | Skills × assistants table. `--missing codex`, `--assistant codex`, `--unmanaged`, `--json`. |
 | `skillmgr add <name>` | Take in a skill an assistant already has. `--from <assistant>` when several have that name. |
 | `skillmgr add ./folder` | Take in the skills and slash commands in a folder (written as `./dir`, `/path` or `~/path`). They stay where they are. |
-| `skillmgr add <owner/repo \| url>` | Download a repository and import the skills you choose. Accepts `owner/repo`, `https://github.com/o/r[/tree/<branch>/<folder>]`, `git@host:o/r.git` and `file://` URLs. `--ref` picks a branch or tag. For a marketplace, you first choose its plugins (`--plugins tdd,review`), wherever each lives: in the same repository, another git repository or one folder of it. |
+| `skillmgr add <owner/repo \| url>` | Download a repository and import the skills you choose. Accepts `owner/repo`, `https://github.com/o/r[/tree/<branch>/<folder>]`, `git@host:o/r.git` and `file://` URLs. `--ref` picks a branch or tag. For a marketplace, you first choose its plugins (`--plugins tdd,review`), wherever each lives: in the same repository, another git repository or one folder of it. Skills are kept in a folder named after their plugin (`--plugin-as` picks another name). |
 | `skillmgr add` | Pick from every assistant skill the library does not hold yet. |
 | `skillmgr link <skill> --to <assistants>` | Give a library skill to assistants (`claude`, `codex`, `antigravity` or `all`). |
 | `skillmgr unlink <skill> --from <assistants>` | Take it away; it stays in the library. |
 | `skillmgr remove <skill>` | Remove from the library and every assistant. `--restore` returns it to the assistant it came from instead of deleting it. |
 | `skillmgr update [skill]` | Refresh skills imported from repositories. Your own edits are kept unless you pass `--overwrite` (or answer "overwrite" when asked). Skills from a marketplace follow it: a plugin that moved or was fixed to another version is followed, one no longer listed is kept. |
 | `skillmgr sync` | Rebuild skills made from slash commands whose command changed, and repair connections. |
+| `skillmgr regroup` | Move skills imported before plugin folders existed into their plugin's folder, with the plugin's shared files. Shows the plan first; your edits are kept. |
 
 Every command that changes something accepts `--dry-run`. `add` previews and asks before applying when you are at a terminal; `--yes` skips the question. In scripts (no terminal) skillmgr never waits for input: choices it cannot make safely fail with a message naming the flag to pass, and nothing is ever deleted without `--yes`.
 
@@ -79,9 +80,11 @@ Every command that changes something accepts `--dry-run`. `add` previews and ask
 | A real folder in an assistant's skill folder | Moves it into `~/.skills` and leaves a link behind, so that assistant keeps it | owned |
 | A link in an assistant's skill folder | Links the library to where it really lives; nothing is moved | linked |
 | Inside a version-controlled project (a plugin you are developing, dotfiles…) | Links to it; the project is never changed | linked |
-| Installed with an assistant's plugin | Copies it; the plugin is not touched | owned |
-| A git repository | Copies the chosen skills | owned |
+| Installed with an assistant's plugin | Copies it into `~/.skills/<plugin>/` with the plugin's shared files; the plugin is not touched | owned |
+| A git repository | Copies the chosen skills into `~/.skills/<plugin>/`, laid out as in the plugin, with the plugin's shared files | owned |
 | A plugin's slash command (`commands/*.md`) | Generates a skill named `<plugin>--<command>` | generated |
+
+Skills often run scripts that reach for files their plugin shares between its skills (a `scripts/` folder at the plugin's top, for example). So a skill from a plugin is kept inside a library folder named after the plugin, at the same place as in the plugin, next to the plugin's shared files; assistants still see it by its own name. When a skill's script reaches for a file that is not there even so, `add`, `ls` and the interactive screen say which one ("will not find …"). Scripts are only read, never run.
 
 From a plugin, skillmgr takes **skills and slash commands only**. Hooks, MCP / tool-server settings and helper agents are reported as "not included".
 
