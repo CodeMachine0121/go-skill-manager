@@ -24,6 +24,7 @@ Oracle frozen before BUILD. Messages are the PRD's sentences; `<reason>` is the 
 
 | ID | Story | Case | Expected outcome | Status |
 |----|-------|------|------------------|--------|
+| C55 | US-01 | Fetch a marketplace listing one plugin | kind marketplace; `Bundles` holds that one plugin; Plugins step shown with it ticked | done |
 | C12 | US-01 | Fetch a marketplace listing tdd, review, docs | kind marketplace; `Bundles` tdd, review, docs (supported, with descriptions); no skills offered yet | done |
 | C13 | US-01 | ChooseBundles tdd + review | only tdd's and review's repositories downloaded; their skills offered | done |
 | C14 | US-01 | ChooseBundles with no names | every supported plugin downloaded and offered | done |
@@ -56,6 +57,7 @@ Oracle frozen before BUILD. Messages are the PRD's sentences; `<reason>` is the 
 | C36 | US-05 | marketplace unreachable | every skill of it unreachable, message `<skill>: <reason>`; library unchanged | done |
 | C37 | US-05 | marketplace reachable, tdd's repository unreachable, review's changed | `red-green` unreachable with reason; `pr-review` updated | done |
 | C38 | US-05 | developer edited `red-green`, tdd changed | keep policy: kept-local-edits, content unchanged; ask policy: conflict | done |
+| C54 | US-05 | developer edited `red-green`, tdd changed, overwrite asked for (policy, and `update` answered `o`) | item updated; library content is the repository's new version | done |
 | C39 | US-05 | generated `tdd--go` whose plugin moved | rebuilt from the new place's command; recorded repository is the new one | done |
 
 ## cli — `add` and `update`
@@ -67,6 +69,7 @@ Oracle frozen before BUILD. Messages are the PRD's sentences; `<reason>` is the 
 | C42 | US-01 | no `--plugins`, not interactive | every supported plugin downloaded | done |
 | C43 | US-02 | catalogue lists an unsupported plugin | output line `lint: not supported: not kept in a repository` | done |
 | C44 | US-03 | review unreachable, interactive, developer answers skip | tdd's skills imported; output `review was skipped: it could not be downloaded` | done |
+| C56 | US-03 | review unreachable, skipped; tdd offers alpha and beta, developer chooses only alpha | alpha imported, beta not; output `review was skipped: it could not be downloaded` | done |
 | C45 | US-03 | review unreachable, interactive, developer answers cancel | `ErrImportCancelled`; library unchanged | done |
 | C46 | US-03 | review unreachable, not interactive (or `--yes`) | `ErrImportCancelled`, message `Import cancelled: review could not be downloaded (<reason>)`; library unchanged | done |
 | C47 | US-01 | `--plugins` on a repository that is not a marketplace | error `ErrNotMarketplace`; nothing imported | done |
