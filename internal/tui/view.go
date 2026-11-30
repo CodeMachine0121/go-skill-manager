@@ -34,6 +34,8 @@ func (model Model) View() string {
 		content = model.dialog.view(model.cardWidth() - 4)
 	case model.wizard.open:
 		content = model.wizard.view(model.cardWidth()-4, model.spinner.View(), model.shortPath)
+	case model.updater.open:
+		content = model.updater.view(model.cardWidth()-4, model.spinner.View(), model.checks)
 	default:
 		return screen
 	}
@@ -316,8 +318,13 @@ func (model Model) statusLine() string {
 				narrowed = append(narrowed, "only skills "+model.overview.Assistants[model.column].DisplayName+" is missing")
 			}
 		}
-		if len(narrowed) > 0 {
+		switch updates := model.updatesAvailable(); {
+		case len(narrowed) > 0:
 			line = " " + toneStyles[toneInfo].Render("Showing "+strings.Join(narrowed, ", ")) + mutedStyle.Render(" · esc shows all")
+		case updates == 1:
+			line = " " + toneStyles[toneInfo].Render("1 update available") + mutedStyle.Render(" · press U")
+		case updates > 1:
+			line = " " + toneStyles[toneInfo].Render(fmt.Sprintf("%d updates available", updates)) + mutedStyle.Render(" · press U")
 		}
 	}
 	return ansi.Truncate(line, model.width, "…")
@@ -357,7 +364,7 @@ func (model Model) helpView(width int) string {
 	groups := []group{
 		{"MOVE", [][2]string{{"↑↓ j k", "choose a skill"}, {"←→ h l tab", "choose an assistant"}, {"pgup pgdn", "page up or down"}, {"home end", "first or last skill"}}},
 		{"LINK", [][2]string{{"space", "link or unlink a cell"}, {"a", "link everywhere"}, {"u", "unlink everywhere (asks)"}}},
-		{"HUB", [][2]string{{"enter", "adopt into hub (asks)"}, {"d", "remove from hub (asks)"}, {"g", "import from a repository"}}},
+		{"HUB", [][2]string{{"enter", "adopt into hub (asks)"}, {"d", "remove from hub (asks)"}, {"g", "import from a repository"}, {"U", "update plugins"}}},
 		{"VIEW", [][2]string{{"/", "filter by name"}, {"f", "cycle what is shown"}, {"esc", "show every skill"}, {"r", "refresh"}}},
 	}
 	column := width / 2

@@ -116,6 +116,32 @@ type bundlesChosenMsg struct {
 	err     error
 }
 
+// sourcesMsg carries the library's update sources.
+type sourcesMsg struct {
+	sources []gitimport.UpdateSourceDto
+	err     error
+}
+
+// sourceCheckedMsg carries one update source's background check.
+type sourceCheckedMsg struct {
+	key   string
+	check gitimport.SourceCheckDto
+}
+
+// updatePreviewMsg carries what updating the ticked sources would do.
+type updatePreviewMsg struct {
+	sources []string
+	report  gitimport.RefreshReportDto
+	err     error
+}
+
+// updatedMsg carries the outcome of an applied update.
+type updatedMsg struct {
+	sources []string
+	report  gitimport.RefreshReportDto
+	err     error
+}
+
 type importPlannedMsg struct {
 	report hub.ChangeReportDto
 	err    error
