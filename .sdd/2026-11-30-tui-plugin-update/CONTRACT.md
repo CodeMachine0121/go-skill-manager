@@ -59,7 +59,7 @@ Oracle: Acceptance Criteria — 33 clauses (26 acceptance scenarios, 4 business 
 
 | Code | Description | Verdict |
 |------|-------------|---------|
-| `internal/gitimport/usecase.go:211-215` | `skillmgr update` (typed) now reports a skill whose upstream content did not change as "is up to date" instead of "updated to …", and no longer rewrites it | **violation (out-of-scope)**: PRD Out of Scope says "Changing how the update command behaves when typed". ARCH §8 accepted it as a shared rule; James to decide whether to keep it or amend the PRD. |
+| `internal/gitimport/usecase.go:211-215` | `skillmgr update` (typed) now reports a skill whose upstream content did not change as "is up to date" instead of "updated to …", and no longer rewrites it | **resolved**: kept by the developer; PRD Out of Scope amended to allow this one shared rule. |
 | `internal/tui/model_update.go:331-352` | Closing the card says "Update cancelled; nothing changed" | undocumented |
 | `internal/tui/model_update.go:58-63` | Esc while the changes are being worked out closes the card | undocumented (PRD edge case says "nothing changes", which holds) |
 | `internal/tui/model_update.go:268-297` | A source that appears after an import is checked without a reload | undocumented |
@@ -67,7 +67,7 @@ Oracle: Acceptance Criteria — 33 clauses (26 acceptance scenarios, 4 business 
 ## Summary
 
 - Conforms: 29/33 clauses ✅ (88%)
-- Violations: none among clauses (one out-of-scope orphan, see above)
+- Violations: none among clauses (the out-of-scope orphan was kept and the PRD amended)
 - Mis-asserted: AC-5, AC-14
 - Partial: NFR-1, NFR-3
 - Gaps: none

@@ -15,7 +15,7 @@
   - The developer updates one or several update sources from the screen in one confirmation, seeing every change first.
   - No skill the developer edited is replaced without the developer ticking it.
 - **Out of Scope:**
-  - Changing how the update command behaves when typed.
+  - Changing how the update command behaves when typed, except one shared rule: a skill whose content did not change upstream is reported as up to date and left untouched, whether the update is typed or made from the screen (accepted after the contract check).
   - Adding skills a repository gained since the import (that remains an import).
   - Updating on a schedule or without the developer confirming.
 
