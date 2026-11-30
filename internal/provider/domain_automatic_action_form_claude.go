@@ -63,15 +63,12 @@ func (form ClaudeAutomaticActionForm) Apply(settings []byte, plugin PluginLocati
 	if err != nil {
 		return AppliedActionsVo{}, err
 	}
-	mark := pluginRootMark(plugin.Path)
-	current := table.Take(mark)
 	desired := writtenEntriesVo{}
 	for _, action := range actions {
 		desired = append(desired, writtenEntryVo{Moment: action.Moment, Matcher: action.Tools,
-			Command: mark + expandedCommand(action.Command, plugin.Path), Timeout: action.Timeout})
+			Command: pluginRootMark(plugin.Path) + action.ExpandedCommand(plugin.Path), Timeout: action.Timeout})
 	}
-	table.Put(desired)
-	return AppliedActionsVo{Settings: table.Bytes(), CurrentFingerprint: current.Fingerprint(), DesiredFingerprint: desired.Fingerprint()}, nil
+	return table.Replace(plugin.Path, desired), nil
 }
 
 // Plugins lists the library plugin folders that have entries in settings.
@@ -80,5 +77,5 @@ func (form ClaudeAutomaticActionForm) Plugins(settings []byte) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
-	return table.Marked(PluginRootVariable + "='" + form.libraryRoot + string(filepath.Separator)), nil
+	return table.PluginsUnder(form.libraryRoot), nil
 }

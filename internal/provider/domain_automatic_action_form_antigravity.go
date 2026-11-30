@@ -93,12 +93,12 @@ func (form AntigravityAutomaticActionForm) Apply(settings []byte, plugin PluginL
 			continue
 		}
 		handler := antigravityHandlerVo{Type: "command", Timeout: action.Timeout,
-			Command: relayCommand(form.executable, Antigravity, action, plugin.Path, expandedCommand(action.Command, plugin.Path))}
+			Command: action.RelayedCommand(form.executable, Antigravity, plugin.Path)}
 		if moment != "PreToolUse" && moment != "PostToolUse" {
 			flat[moment] = append(flat[moment], handler)
 			continue
 		}
-		matcher, unknown := translatedTools(action, antigravityToolNames)
+		matcher, unknown := action.TranslatedTools(antigravityToolNames)
 		if len(unknown) > 0 {
 			notRunnable = append(notRunnable, NotRunnableVo{Action: action, Reason: "no such tool: " + strings.Join(unknown, ", ")})
 			continue

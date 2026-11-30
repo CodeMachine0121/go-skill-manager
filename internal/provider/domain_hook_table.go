@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -122,6 +123,18 @@ func (table *hookTableDomain) Put(entries writtenEntriesVo) {
 		}
 		table.hooks[entry.Moment] = append(table.hooks[entry.Moment], group)
 	}
+}
+
+// Replace swaps the entries of the plugin at pluginPath for desired, and reports the settings as they become.
+func (table *hookTableDomain) Replace(pluginPath string, desired writtenEntriesVo) AppliedActionsVo {
+	current := table.Take(pluginRootMark(pluginPath))
+	table.Put(desired)
+	return AppliedActionsVo{Settings: table.Bytes(), CurrentFingerprint: current.Fingerprint(), DesiredFingerprint: desired.Fingerprint()}
+}
+
+// PluginsUnder lists the plugin folders under libraryRoot that have entries.
+func (table *hookTableDomain) PluginsUnder(libraryRoot string) []string {
+	return table.Marked(PluginRootVariable + "='" + libraryRoot + string(filepath.Separator))
 }
 
 // Bytes writes the settings back, indented with two spaces.

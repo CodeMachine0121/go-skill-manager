@@ -100,7 +100,42 @@ func pluginRootMark(path string) string {
 	return PluginRootVariable + "=" + shellQuoted(path) + " "
 }
 
-// expandedCommand replaces the author's plugin-root reference by the plugin's folder in the library.
-func expandedCommand(command, pluginPath string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(command, "${"+PluginRootVariable+"}", pluginPath), "$"+PluginRootVariable, pluginPath)
+// ExpandedCommand is the command with the author's plugin-root references replaced by the plugin's folder.
+func (action AutomaticActionVo) ExpandedCommand(pluginPath string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(action.Command, "${"+PluginRootVariable+"}", pluginPath), "$"+PluginRootVariable, pluginPath)
+}
+
+// TranslatedTools maps the action's tool names to an assistant's, without repeats; names the assistant has no
+// equivalent for are returned as unknown. Every tool stays every tool.
+func (action AutomaticActionVo) TranslatedTools(names map[string]string) (string, []string) {
+	authorNames := action.ToolNames()
+	if len(authorNames) == 0 {
+		return action.Tools, nil
+	}
+	translated := []string{}
+	seen := map[string]bool{}
+	unknown := []string{}
+	for _, name := range authorNames {
+		assistantName, found := names[name]
+		if !found {
+			unknown = append(unknown, name)
+			continue
+		}
+		if !seen[assistantName] {
+			seen[assistantName] = true
+			translated = append(translated, assistantName)
+		}
+	}
+	return strings.Join(translated, "|"), unknown
+}
+
+// RelayedCommand runs the action through `skillmgr relay`, which translates the assistant's call into the author's.
+func (action AutomaticActionVo) RelayedCommand(executable string, assistant Assistant, pluginPath string) string {
+	tools := action.Tools
+	if tools == "" {
+		tools = "*"
+	}
+	return strings.Join([]string{shellQuoted(executable), "relay", string(assistant),
+		"--moment", action.Moment, "--tools", shellQuoted(tools), "--plugin-root", shellQuoted(pluginPath),
+		"--", shellQuoted(action.ExpandedCommand(pluginPath))}, " ")
 }

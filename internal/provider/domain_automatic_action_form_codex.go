@@ -55,8 +55,6 @@ func (form CodexAutomaticActionForm) Apply(settings []byte, plugin PluginLocatio
 	if err != nil {
 		return AppliedActionsVo{}, err
 	}
-	mark := pluginRootMark(plugin.Path)
-	current := table.Take(mark)
 	desired := writtenEntriesVo{}
 	notRunnable := []NotRunnableVo{}
 	for _, action := range actions {
@@ -64,22 +62,22 @@ func (form CodexAutomaticActionForm) Apply(settings []byte, plugin PluginLocatio
 			notRunnable = append(notRunnable, NotRunnableVo{Action: action, Reason: "no such moment"})
 			continue
 		}
-		command := expandedCommand(action.Command, plugin.Path)
+		command := action.ExpandedCommand(plugin.Path)
 		matcher := action.Tools
 		if action.Moment == MomentPreToolUse || action.Moment == MomentPostToolUse {
-			translated, unknown := translatedTools(action, codexToolNames)
+			translated, unknown := action.TranslatedTools(codexToolNames)
 			if len(unknown) > 0 {
 				notRunnable = append(notRunnable, NotRunnableVo{Action: action, Reason: "no such tool: " + strings.Join(unknown, ", ")})
 				continue
 			}
 			matcher = translated
-			command = relayCommand(form.executable, Codex, action, plugin.Path, command)
+			command = action.RelayedCommand(form.executable, Codex, plugin.Path)
 		}
-		desired = append(desired, writtenEntryVo{Moment: action.Moment, Matcher: matcher, Command: mark + command, Timeout: action.Timeout})
+		desired = append(desired, writtenEntryVo{Moment: action.Moment, Matcher: matcher, Command: pluginRootMark(plugin.Path) + command,
+			Timeout: action.Timeout})
 	}
-	table.Put(desired)
-	applied := AppliedActionsVo{Settings: table.Bytes(), CurrentFingerprint: current.Fingerprint(),
-		DesiredFingerprint: desired.Fingerprint(), NotRunnable: notRunnable}
+	applied := table.Replace(plugin.Path, desired)
+	applied.NotRunnable = notRunnable
 	applied.TrustReminder = applied.Changed() && len(desired) > 0
 	return applied, nil
 }
@@ -90,40 +88,5 @@ func (form CodexAutomaticActionForm) Plugins(settings []byte) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	return table.Marked(PluginRootVariable + "='" + form.libraryRoot + string(filepath.Separator)), nil
-}
-
-// translatedTools maps an action's tool names to an assistant's, without repeats; names it has no equivalent for
-// are returned as unknown. Every tool stays every tool.
-func translatedTools(action AutomaticActionVo, names map[string]string) (string, []string) {
-	authorNames := action.ToolNames()
-	if len(authorNames) == 0 {
-		return action.Tools, nil
-	}
-	translated := []string{}
-	seen := map[string]bool{}
-	unknown := []string{}
-	for _, name := range authorNames {
-		assistantName, found := names[name]
-		if !found {
-			unknown = append(unknown, name)
-			continue
-		}
-		if !seen[assistantName] {
-			seen[assistantName] = true
-			translated = append(translated, assistantName)
-		}
-	}
-	return strings.Join(translated, "|"), unknown
-}
-
-// relayCommand runs the author's command through `skillmgr relay`, which translates the assistant's call.
-func relayCommand(executable string, assistant Assistant, action AutomaticActionVo, pluginPath, command string) string {
-	tools := action.Tools
-	if tools == "" {
-		tools = "*"
-	}
-	return strings.Join([]string{shellQuoted(executable), "relay", string(assistant),
-		"--moment", action.Moment, "--tools", shellQuoted(tools), "--plugin-root", shellQuoted(pluginPath),
-		"--", shellQuoted(command)}, " ")
+	return table.PluginsUnder(form.libraryRoot), nil
 }
