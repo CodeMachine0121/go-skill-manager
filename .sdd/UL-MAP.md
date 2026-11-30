@@ -19,7 +19,7 @@
 | Generated skill | `generated` | generated | A skill the tool made from a slash command. Rebuilt when the command changes. | Confirmed |
 | Assistant's own skill | unmanaged / native | own | A skill an assistant has that the library does not hold. Never removed by the tool. | Confirmed |
 | Connection | managed link | — | What lets an assistant use a library skill. Only connections the tool created may be removed. | Confirmed |
-| Assistant bundle | plugin | plugin | A package for an assistant that may contain skills, slash commands, hooks, tool-server settings and helper agents. Only skills and slash commands are taken. | Confirmed |
+| Assistant bundle | plugin | plugin | A package for an assistant that may contain skills, slash commands, hooks, tool-server settings and helper agents. Skills, slash commands and automatic actions (hooks) are taken. | Confirmed |
 | Bundle catalogue | marketplace (`marketplace.json`) | marketplace | A list of assistant bundles kept in a repository. Each listed bundle may live in that repository or in another one (any repository, or one folder of it, optionally fixed to a version). The developer chooses bundles first, then skills. A catalogue listed inside another catalogue is not followed. | Confirmed |
 | Bundle place | plugin source | from | Where a catalogue says a bundle lives: inside the catalogue's repository, or in another repository. A place that is not a repository is listed as not supported. | Confirmed |
 | Update source | refresh group (plugin or repository) | plugin / `owner/repo` | What the developer updates on the screen: a plugin listed by a bundle catalogue, or any other repository skills were imported from. Holds every library skill that came from it, including skills made from its slash commands. | Confirmed |
@@ -33,6 +33,8 @@
 | Shared files | plugin files outside every skill folder | shared files | Files of a plugin that belong to no skill (helper scripts, hooks, slash commands). Kept and updated with the plugin's skills, never run; edited ones are kept by default. | Confirmed |
 | Missing file | unresolved script reference | will not find … | A file a skill's script reaches for that is neither in the skill's folder nor in its kept plugin. Reported, never blocking. | Confirmed |
 | Skill held alone | flat library skill | — | A library skill kept in its own folder directly in the library, as every skill was before plugin folders. | Confirmed |
+| Automatic action | hook (`hooks/hooks.json`, assistant hook settings) | automatic action | A command a plugin asks an assistant to run on its own at a set moment (after a tool runs, before a reply…). Authors describe it once in Claude Code's form; the library sets each assistant up in its own form, at the developer-wide level only. Present in an assistant while one of the plugin's skills is given to it, unless the assistant runs the plugin through its own installation. | Confirmed |
+| Will not run | unsupported hook | will not run: <reason> | An automatic action an assistant cannot run (no such moment, unreadable settings). The skill is still given; the reason is shown in the preview and the overview. | Confirmed |
 
 ---
 
@@ -50,6 +52,7 @@
 | Update from the screen | `U` on the interactive screen | Developer presses U, ticks update sources, confirms | Chosen sources' skills match their repositories; edited skills kept unless ticked | Preview first; newer sources start ticked |
 | Regroup | `skillmgr regroup` | Developer runs it | Skills held alone that came from a plugin move into their plugin folder with its shared files | Preview first; edits kept; unreachable sources skipped |
 | Repair | sync (`skillmgr sync`) | Developer asks to repair | Generated skills rebuilt, broken tool-made connections removed | |
+| Set up automatic actions | hook install / remove (part of add, link, unlink, update, remove, sync) | Developer gives, takes away, updates, removes or repairs | Each assistant's automatic actions match the plugins it is given; changes listed in the same preview | Codex holds new or changed ones until the developer trusts them in Codex |
 | Show overview | `skillmgr ls`, TUI | Developer asks | Nothing changes | |
 
 ---
