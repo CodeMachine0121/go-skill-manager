@@ -14,6 +14,16 @@ type RegistryRecord struct {
 	Version     int                    `json:"version"`
 	Skills      map[string]SkillRecord `json:"skills"`
 	Connections []ConnectionRecord     `json:"connections"`
+	// Plugins are the library's plugin folders, by folder name.
+	Plugins map[string]PluginRecord `json:"plugins,omitempty"`
+}
+
+// PluginRecord is one plugin folder of the library.
+type PluginRecord struct {
+	// Source identifies where the folder's skills came from; another source may not use the folder.
+	Source string `json:"source"`
+	// ContentHash fingerprints the folder's shared files as the library last wrote them.
+	ContentHash string `json:"contentHash,omitempty"`
 }
 
 // SkillRecord is one library skill.
@@ -21,6 +31,10 @@ type SkillRecord struct {
 	Kind   string       `json:"kind"`
 	Target string       `json:"target,omitempty"`
 	Origin OriginRecord `json:"origin"`
+	// Plugin is the plugin folder the skill is kept in; empty when it is held alone.
+	Plugin string `json:"plugin,omitempty"`
+	// Place is the skill's folder inside its plugin folder, as a slash path.
+	Place string `json:"place,omitempty"`
 }
 
 // OriginRecord is where a skill came from.
@@ -61,7 +75,11 @@ func (record RegistryRecord) ToDomain(root string) *LibraryDomain {
 		}
 		return connections[left].Assistant < connections[right].Assistant
 	})
-	return &LibraryDomain{root: root, skills: skills, connections: connections}
+	plugins := make(map[string]PluginRecord, len(record.Plugins))
+	for folder, plugin := range record.Plugins {
+		plugins[folder] = plugin
+	}
+	return &LibraryDomain{root: root, skills: skills, connections: connections, plugins: plugins}
 }
 
 // ToVo turns the stored origin into its value form.

@@ -139,7 +139,7 @@ func TestCopyTree_UnreadableFolder(t *testing.T) {
 	require.NoError(t, os.Chmod(filepath.Join(root, "from", "locked"), 0o000))
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "from", "locked"), 0o755) })
 
-	assert.Error(t, copyTree(filepath.Join(root, "from"), filepath.Join(root, "to"), false))
+	assert.Error(t, copyTree(filepath.Join(root, "from"), filepath.Join(root, "to"), false, nil))
 }
 
 func TestWriteFileStep(t *testing.T) {
@@ -284,4 +284,12 @@ func TestCopyTreeStep_LeavesVersionControlDataBehind(t *testing.T) {
 	require.NoError(t, copyTreeStep{from: filepath.Join(root, "from"), to: filepath.Join(root, "to")}.apply())
 
 	assert.False(t, exists(filepath.Join(root, "to/.git")))
+}
+
+func TestSaveRegistryStep_APluginFolderThatIsGone(t *testing.T) {
+	library := RegistryRecord{Plugins: map[string]PluginRecord{"gone": {Source: "s"}}}.ToDomain(t.TempDir())
+
+	err := saveRegistryStep{ctx: context.Background(), repository: new(MockRegistryRepository), library: library, hashPlugins: []string{"gone"}}.apply()
+
+	assert.Error(t, err)
 }

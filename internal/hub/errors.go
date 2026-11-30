@@ -23,6 +23,12 @@ var (
 	ErrNotGenerated = errors.New("the skill was not made from a slash command")
 	// ErrChangeFailed means a step failed and every completed step was undone.
 	ErrChangeFailed = errors.New("the change failed and every completed step was undone")
+	// ErrPluginFolderTaken means the plugin folder's name is used by another source or a skill held alone.
+	ErrPluginFolderTaken = errors.New("the library already uses this folder name for something else; keep the plugin under another folder name")
+	// ErrNotPluginFolder means the library has no plugin folder with that name.
+	ErrNotPluginFolder = errors.New("the library has no plugin folder with this name")
+	// ErrNotHeldAlone means the skill is not an owned skill held on its own, so it cannot be moved into a plugin folder.
+	ErrNotHeldAlone = errors.New("only an owned skill held on its own can be moved into its plugin folder")
 	// ErrPathExists means a step would overwrite something.
 	ErrPathExists = errors.New("something already exists at this path")
 )

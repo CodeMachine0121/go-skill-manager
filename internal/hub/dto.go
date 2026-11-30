@@ -50,6 +50,22 @@ type RebuildRequest struct {
 	DryRun bool
 }
 
+// SharedReplacementRequest replaces a plugin folder's shared files with those of a newer version of the plugin.
+type SharedReplacementRequest struct {
+	Folder string
+	// Root is the newer version of the plugin; SkillFolders are its skill folders relative to Root.
+	Root         string
+	SkillFolders []string
+	DryRun       bool
+}
+
+// RegroupRequest moves a skill held alone into its plugin folder.
+type RegroupRequest struct {
+	Skill  string
+	Plugin PluginPlacementVo
+	DryRun bool
+}
+
 // RepairRequest rebuilds generated skills and fixes connections.
 type RepairRequest struct {
 	DryRun bool
@@ -85,10 +101,23 @@ type LibrarySkillDto struct {
 	Target      string
 	Origin      OriginVo
 	Connections []ConnectionDto
+	// Plugin is the plugin folder the skill is kept in; empty when held alone. Place is where inside it.
+	Plugin string
+	Place  string
+}
+
+// PluginFolderDto is one plugin folder of the library.
+type PluginFolderDto struct {
+	Name        string
+	Path        string
+	Source      string
+	ContentHash string
+	Skills      []string
 }
 
 // LibrarySnapshotDto is the whole library.
 type LibrarySnapshotDto struct {
-	Root   string
-	Skills []LibrarySkillDto
+	Root    string
+	Skills  []LibrarySkillDto
+	Plugins []PluginFolderDto
 }
