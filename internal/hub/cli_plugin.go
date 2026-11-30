@@ -7,8 +7,8 @@ import (
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
 
-// chosenPlugin reads what a command acts on: the plugin named with --plugin, or nothing when a skill is named.
-// Naming both, or neither, is refused.
+// chosenPlugin reads what a command acts on: the plugin named with --plugin and its skills, or the one skill named,
+// as a plugin of itself; the flag tells which. Naming both, or neither, is refused.
 func chosenPlugin(ctx context.Context, arguments []string, plugin string, plugins iPluginSkills) (PluginSkillsVo, bool, error) {
 	switch {
 	case len(arguments) > 0 && plugin != "":
@@ -16,7 +16,7 @@ func chosenPlugin(ctx context.Context, arguments []string, plugin string, plugin
 	case len(arguments) == 0 && plugin == "":
 		return PluginSkillsVo{}, false, ErrNothingNamed
 	case plugin == "":
-		return PluginSkillsVo{}, false, nil
+		return PluginSkillsVo{Name: arguments[0], Skills: arguments}, false, nil
 	}
 	skills, err := plugins.SkillsOf(ctx, plugin)
 	return skills, err == nil, err

@@ -25,9 +25,6 @@ func NewLinkCommand(library *LibraryUseCase, plugins iPluginSkills, catalog prov
 				return err
 			}
 			subject := skills.Name
-			if !wholePlugin {
-				subject = arguments[0]
-			}
 			assistants, err := chosenAssistants(to, catalog, prompter, "Give "+subject+" to:")
 			if err != nil {
 				return err
@@ -69,9 +66,6 @@ func NewUnlinkCommand(library *LibraryUseCase, plugins iPluginSkills, catalog pr
 				return err
 			}
 			subject := skills.Name
-			if !wholePlugin {
-				subject = arguments[0]
-			}
 			assistants, err := chosenAssistants(from, catalog, prompter, "Take "+subject+" away from:")
 			if err != nil {
 				return err
@@ -118,7 +112,7 @@ func NewRemoveCommand(library *LibraryUseCase, plugins iPluginSkills, prompter *
 			if wholePlugin {
 				question = fmt.Sprintf("Remove the %d skills of %s from the library and from every assistant?", len(skills.Skills), skills.Name)
 			} else {
-				question = fmt.Sprintf("Remove %s from the library and from every assistant?", arguments[0])
+				question = fmt.Sprintf("Remove %s from the library and from every assistant?", skills.Name)
 			}
 			confirmed := yes || restore || dryRun
 			if !confirmed && prompter.Interactive() {
@@ -136,7 +130,7 @@ func NewRemoveCommand(library *LibraryUseCase, plugins iPluginSkills, prompter *
 			if wholePlugin {
 				report, err = library.RemoveSkills(command.Context(), SkillsRemovalRequest{Skills: skills.Skills, Confirmed: confirmed, DryRun: dryRun})
 			} else {
-				report, err = library.Remove(command.Context(), RemovalRequest{Skill: arguments[0], Restore: restore, Confirmed: confirmed, DryRun: dryRun})
+				report, err = library.Remove(command.Context(), RemovalRequest{Skill: skills.Name, Restore: restore, Confirmed: confirmed, DryRun: dryRun})
 			}
 			if errors.Is(err, ErrConfirmationRequired) {
 				return fmt.Errorf("%w (run again with --yes)", err)
