@@ -90,7 +90,7 @@ func (card updateModel) press(ctx context.Context, key tea.KeyMsg, useCase *giti
 		}
 		card.waiting = "Checking what would change…"
 		return card, func() tea.Msg {
-			report, err := useCase.Refresh(ctx, gitimport.RefreshRequest{Sources: sources, Policy: gitimport.PolicyAsk, DryRun: true})
+			report, err := useCase.PreviewUpdate(ctx, sources)
 			return updatePreviewMsg{sources: sources, report: report, err: err}
 		}
 	}
