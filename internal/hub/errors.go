@@ -32,3 +32,6 @@ var (
 	// ErrPathExists means a step would overwrite something.
 	ErrPathExists = errors.New("something already exists at this path")
 )
+
+// ErrSettingsChanged means an assistant's settings changed between planning a change and making it.
+var ErrSettingsChanged = errors.New("the settings changed since the change was planned")

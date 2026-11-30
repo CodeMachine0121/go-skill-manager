@@ -68,6 +68,43 @@ func (library *LibraryDomain) SetPluginHash(folder, hash string) {
 	library.plugins[folder] = record
 }
 
+// RecordedAutomaticActions is the fingerprint of the plugin's automatic actions the library last wrote for assistant.
+func (library *LibraryDomain) RecordedAutomaticActions(folder string, assistant provider.Assistant) string {
+	return library.plugins[folder].AutomaticActions[string(assistant)]
+}
+
+// RecordAutomaticActions remembers what the library wrote for assistant; an empty fingerprint forgets it.
+func (library *LibraryDomain) RecordAutomaticActions(folder string, assistant provider.Assistant, fingerprint string) {
+	record, found := library.plugins[folder]
+	if !found {
+		return
+	}
+	recorded := map[string]string{}
+	for key, value := range record.AutomaticActions {
+		recorded[key] = value
+	}
+	if fingerprint == "" {
+		delete(recorded, string(assistant))
+	} else {
+		recorded[string(assistant)] = fingerprint
+	}
+	if len(recorded) == 0 {
+		recorded = nil
+	}
+	record.AutomaticActions = recorded
+	library.plugins[folder] = record
+}
+
+// GivenTo reports whether a skill of plugin folder is connected to assistant.
+func (library *LibraryDomain) GivenTo(folder string, assistant provider.Assistant) bool {
+	for _, name := range library.SkillsIn(folder) {
+		if _, found := library.Connection(assistant, name); found {
+			return true
+		}
+	}
+	return false
+}
+
 // PlaceSkill keeps skill name at place inside plugin folder.
 func (library *LibraryDomain) PlaceSkill(name, folder, place string) {
 	record := library.skills[name]

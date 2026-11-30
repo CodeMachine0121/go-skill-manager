@@ -24,6 +24,8 @@ type PluginRecord struct {
 	Source string `json:"source"`
 	// ContentHash fingerprints the folder's shared files as the library last wrote them.
 	ContentHash string `json:"contentHash,omitempty"`
+	// AutomaticActions fingerprints, per assistant, the plugin's automatic actions as the library last wrote them.
+	AutomaticActions map[string]string `json:"automaticActions,omitempty"`
 }
 
 // SkillRecord is one library skill.

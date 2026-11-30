@@ -113,6 +113,8 @@ type PluginFolderDto struct {
 	Source      string
 	ContentHash string
 	Skills      []string
+	// AutomaticActions tells, per assistant the plugin is given to, how its automatic actions stand.
+	AutomaticActions []AutomaticActionStatusDto
 }
 
 // LibrarySnapshotDto is the whole library.
@@ -120,4 +122,14 @@ type LibrarySnapshotDto struct {
 	Root    string
 	Skills  []LibrarySkillDto
 	Plugins []PluginFolderDto
+}
+
+// AutomaticActionStatusDto is how a plugin's automatic actions stand in one assistant.
+type AutomaticActionStatusDto struct {
+	Assistant provider.Assistant
+	// State is on, not set up yet, will not run, or runs the plugin itself.
+	State string
+	// Action describes the automatic action a "will not run" state is about; empty when it is about them all.
+	Action string
+	Reason string
 }

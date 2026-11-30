@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -373,4 +374,62 @@ func verifySameContent(original, copied string) error {
 		return fmt.Errorf("copy of %s differs from the original: %w", original, ErrChangeFailed)
 	}
 	return nil
+}
+
+// rewriteSettingsStep writes an assistant's settings file, but only while it still holds what the change was planned
+// from; undo puts the planned-from content back, or removes a file the step created.
+type rewriteSettingsStep struct {
+	path             string
+	expected         []byte
+	existed          bool
+	content          []byte
+	description      string
+	createdDirectory *string
+}
+
+func newRewriteSettingsStep(path string, expected []byte, existed bool, content []byte, description string) rewriteSettingsStep {
+	return rewriteSettingsStep{path: path, expected: expected, existed: existed, content: content, description: description,
+		createdDirectory: new(string)}
+}
+
+func (step rewriteSettingsStep) apply() error {
+	current, err := os.ReadFile(step.path)
+	exists := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read %s: %w", step.path, err)
+	}
+	if exists != step.existed || !bytes.Equal(current, step.expected) {
+		return fmt.Errorf("%s: %w", step.path, ErrSettingsChanged)
+	}
+	directory := filepath.Dir(step.path)
+	if _, err := os.Stat(directory); errors.Is(err, fs.ErrNotExist) {
+		if err := os.MkdirAll(directory, directoryMode); err != nil {
+			return fmt.Errorf("create %s: %w", directory, err)
+		}
+		*step.createdDirectory = directory
+	}
+	if err := os.WriteFile(step.path, step.content, fileMode); err != nil {
+		return fmt.Errorf("write %s: %w", step.path, err)
+	}
+	return nil
+}
+
+func (step rewriteSettingsStep) undo() error {
+	if step.existed {
+		if err := os.WriteFile(step.path, step.expected, fileMode); err != nil {
+			return fmt.Errorf("restore %s: %w", step.path, err)
+		}
+		return nil
+	}
+	if err := removeAll(step.path); err != nil {
+		return err
+	}
+	if *step.createdDirectory != "" {
+		return removeAll(*step.createdDirectory)
+	}
+	return nil
+}
+
+func (step rewriteSettingsStep) describe() string {
+	return step.description
 }

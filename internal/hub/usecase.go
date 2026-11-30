@@ -18,13 +18,16 @@ type LibraryUseCase struct {
 	repository iRegistryRepository
 	catalog    provider.CatalogDomain
 	root       string
+	// automaticActions keeps every assistant's automatic actions in line with the library.
+	automaticActions AutomaticActionPlanDomain
 	// changing serialises changes, so two changes never load the same registry and overwrite each other's save.
 	changing *sync.Mutex
 }
 
-// NewLibraryUseCase builds the library rooted at root.
-func NewLibraryUseCase(repository iRegistryRepository, catalog provider.CatalogDomain, root string) *LibraryUseCase {
-	return &LibraryUseCase{repository: repository, catalog: catalog, root: root, changing: new(sync.Mutex)}
+// NewLibraryUseCase builds the library rooted at root; forms are the assistants whose automatic actions it keeps.
+func NewLibraryUseCase(repository iRegistryRepository, catalog provider.CatalogDomain, root string, forms ...iAutomaticActionForm) *LibraryUseCase {
+	return &LibraryUseCase{repository: repository, catalog: catalog, root: root, automaticActions: NewAutomaticActionPlanDomain(forms),
+		changing: new(sync.Mutex)}
 }
 
 // Admit takes skills into the library and connects them. Skills that break a rule are rejected and reported in
@@ -304,7 +307,7 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 			changed = true
 		}
 	}
-	if plan.Empty() && !changed {
+	if plan.Empty() && !changed && len(useCase.automaticActions.Reconcile(library, nil, previous.Plugins).steps) == 0 {
 		report.Notes = append(report.Notes, "Everything is in order")
 		return report, nil
 	}
@@ -334,7 +337,8 @@ func (useCase *LibraryUseCase) ReplaceShared(ctx context.Context, request Shared
 	}
 	plan.Add(removeTreeStep{path: pluginPath, trash: library.TrashPath(request.Folder)})
 	plan.Add(moveTreeStep{from: staging, to: pluginPath})
-	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous, hashedVo{plugins: []string{request.Folder}})
+	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous,
+		hashedVo{plugins: []string{request.Folder}, sources: map[string]string{request.Folder: request.Root}})
 }
 
 // Regroup moves an owned skill held alone into its plugin folder, with the plugin's shared files, and points every
@@ -405,10 +409,12 @@ func (useCase *LibraryUseCase) Snapshot(ctx context.Context) (LibrarySnapshotDto
 			Place:       record.Place,
 		})
 	}
+	statuses := useCase.automaticActions.Reconcile(library, nil, nil).statuses
 	for _, folder := range library.PluginNames() {
 		plugin, _ := library.Plugin(folder)
 		snapshot.Plugins = append(snapshot.Plugins, PluginFolderDto{
 			Name: folder, Path: library.PluginPath(folder), Source: plugin.Source, ContentHash: plugin.ContentHash, Skills: library.SkillsIn(folder),
+			AutomaticActions: statuses[folder],
 		})
 	}
 	return snapshot, nil
@@ -572,10 +578,18 @@ func (useCase *LibraryUseCase) load(ctx context.Context) (*LibraryDomain, Regist
 type hashedVo struct {
 	skills  []string
 	plugins []string
+	// sources names where a plugin folder's files come from when the change writes them afresh.
+	sources map[string]string
 }
 
 func (useCase *LibraryUseCase) run(ctx context.Context, plan *ChangePlanDomain, report ChangeReportDto,
 	library *LibraryDomain, previous RegistryRecord, hashed hashedVo) (ChangeReportDto, error) {
+	automaticActions := useCase.automaticActions.Reconcile(library, hashed.sources, previous.Plugins)
+	for _, step := range automaticActions.steps {
+		plan.Add(step)
+	}
+	automaticActions.Record(library)
+	report.Notes = append(report.Notes, automaticActions.notes...)
 	report.Changes = plan.Describe()
 	if report.DryRun {
 		return report, nil
@@ -599,6 +613,10 @@ func planPluginFolder(library *LibraryDomain, plan *ChangePlanDomain, hashed *ha
 		description: fmt.Sprintf("copy the shared files of %s into %s", placement.Folder, pluginPath)})
 	library.AddPlugin(placement.Folder, PluginRecord{Source: placement.Source})
 	hashed.plugins = append(hashed.plugins, placement.Folder)
+	if hashed.sources == nil {
+		hashed.sources = map[string]string{}
+	}
+	hashed.sources[placement.Folder] = placement.Root
 }
 
 func pointsTo(path, target string) bool {
