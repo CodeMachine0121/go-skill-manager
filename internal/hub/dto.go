@@ -45,6 +45,8 @@ type RebuildRequest struct {
 	Skill string
 	// Commit is the repository commit the slash command now comes from, if any.
 	Commit string
+	// Origin, when set, is where the slash command lives now (its plugin moved); the skill is rebuilt from there.
+	Origin *OriginVo
 	DryRun bool
 }
 

@@ -159,8 +159,9 @@ func TestLibraryUseCase_Snapshot(t *testing.T) {
 	env := newEnvironment(t, RegistryRecord{})
 	useRecord(env, RegistryRecord{
 		Skills: map[string]SkillRecord{
-			"prd":     {Kind: "linked", Target: "/work/prd", Origin: OriginRecord{Type: "folder", Path: "/work/prd"}},
-			"clarify": {Kind: "owned", Origin: OriginRecord{Type: "repository", Repository: "https://x/y.git", Commit: "abc", ContentHash: "h"}},
+			"prd": {Kind: "linked", Target: "/work/prd", Origin: OriginRecord{Type: "folder", Path: "/work/prd"}},
+			"clarify": {Kind: "owned", Origin: OriginRecord{Type: "repository", Repository: "https://x/y.git", Commit: "abc", ContentHash: "h",
+				Bundle: "tdd", Marketplace: "https://x/market.git", MarketplaceReference: "main", BundlePath: "plugins/tdd"}},
 		},
 		Connections: []ConnectionRecord{{Skill: "clarify", Assistant: "codex", Path: "/home/.agents/skills/clarify"}},
 	})
@@ -170,7 +171,8 @@ func TestLibraryUseCase_Snapshot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, LibrarySnapshotDto{Root: env.library, Skills: []LibrarySkillDto{
 		{Name: "clarify", Kind: KindOwned, Path: filepath.Join(env.library, "clarify"),
-			Origin:      OriginVo{Type: OriginRepository, Repository: "https://x/y.git", Commit: "abc", ContentHash: "h"},
+			Origin: OriginVo{Type: OriginRepository, Repository: "https://x/y.git", Commit: "abc", ContentHash: "h",
+				Bundle: "tdd", Marketplace: "https://x/market.git", MarketplaceReference: "main", BundlePath: "plugins/tdd"},
 			Connections: []ConnectionDto{{Assistant: provider.Codex, Path: "/home/.agents/skills/clarify", Intact: false}}},
 		{Name: "prd", Kind: KindLinked, Path: filepath.Join(env.library, "prd"), Target: "/work/prd",
 			Origin: OriginVo{Type: OriginFolder, Path: "/work/prd"}, Connections: []ConnectionDto{}},
@@ -235,4 +237,52 @@ func TestLibraryUseCase_Rebuild(t *testing.T) {
 	assert.Equal(t, "new", env.saved.Skills["repo--review"].Origin.Commit)
 	assert.ErrorIs(t, ownedErr, ErrNotGenerated)
 	assert.ErrorIs(t, missingErr, ErrNotGenerated)
+}
+
+func TestLibraryUseCase_RebuildFromWhereThePluginMoved(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	oldPath := env.path("cache/old/commands/go.md")
+	newPath := env.path("cache/new/commands/go.md")
+	writeTree(t, env.home, map[string]string{"cache/old/commands/go.md": "---\ndescription: Old\n---\nGo.\n", "cache/new/commands/go.md": "---\ndescription: Moved\n---\nGo.\n"})
+	writeTree(t, env.library, map[string]string{"tdd--go/SKILL.md": "---\nname: tdd--go\ndescription: Old\n---\nGo.\n"})
+	useRecord(env, RegistryRecord{Skills: map[string]SkillRecord{
+		"tdd--go": {Kind: "generated", Origin: OriginRecord{Type: "command", Path: oldPath, Bundle: "tdd", Repository: "https://github.com/bob/tdd.git", Commit: "old",
+			Marketplace: "https://github.com/alice/market.git"}},
+	}})
+
+	_, err := env.useCase.Rebuild(context.Background(), RebuildRequest{Skill: "tdd--go", Commit: "new", Origin: &OriginVo{
+		Type: OriginCommand, Path: newPath, Bundle: "tdd", Repository: "https://github.com/dave/tdd.git",
+		Marketplace: "https://github.com/alice/market.git", MarketplaceReference: "main", BundlePath: "plugins/tdd",
+	}})
+
+	require.NoError(t, err)
+	assert.Contains(t, readFile(t, filepath.Join(env.library, "tdd--go/SKILL.md")), "Moved")
+	origin := env.saved.Skills["tdd--go"].Origin
+	assert.Equal(t, newPath, origin.Path)
+	assert.Equal(t, "https://github.com/dave/tdd.git", origin.Repository)
+	assert.Equal(t, "new", origin.Commit)
+	assert.Equal(t, "https://github.com/alice/market.git", origin.Marketplace)
+	assert.Equal(t, "main", origin.MarketplaceReference)
+	assert.Equal(t, "plugins/tdd", origin.BundlePath)
+	assert.NotEmpty(t, origin.SourceHash)
+}
+
+func TestLibraryUseCase_RebuildAfterAMoveLeavesAnUnchangedCommandAlone(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	command := "---\ndescription: Same\n---\nGo.\n"
+	oldPath := env.path("cache/old/commands/go.md")
+	newPath := env.path("cache/new/commands/go.md")
+	writeTree(t, env.home, map[string]string{"cache/old/commands/go.md": command, "cache/new/commands/go.md": command})
+	writeTree(t, env.library, map[string]string{"tdd--go/SKILL.md": "built from the old place\n"})
+	built, err := skill.NewCommandFileDomain(oldPath)
+	require.NoError(t, err)
+	useRecord(env, RegistryRecord{Skills: map[string]SkillRecord{"tdd--go": {Kind: "generated",
+		Origin: OriginRecord{Type: "command", Path: oldPath, Bundle: "tdd", SourceHash: built.Fingerprint()}}}})
+
+	report, err := env.useCase.Rebuild(context.Background(), RebuildRequest{Skill: "tdd--go", Origin: &OriginVo{Type: OriginCommand, Path: newPath, Bundle: "tdd"}})
+
+	require.NoError(t, err)
+	assert.Empty(t, report.Changes)
+	assert.Equal(t, "built from the old place\n", readFile(t, filepath.Join(env.library, "tdd--go/SKILL.md")))
+	assert.Equal(t, newPath, env.saved.Skills["tdd--go"].Origin.Path)
 }
