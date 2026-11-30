@@ -64,6 +64,19 @@ func (model Model) updatePlugin() (tea.Model, tea.Cmd) {
 		model.status = statusVo{text: model.shortPath(plugin.NotUpdatableReason), tone: toneInfo}
 		return model, nil
 	}
+	if _, checked := model.checks[plugin.UpdateSource]; !checked {
+		model.plugins.awaiting = &plugin
+		model.status = statusVo{text: "Checking " + plugin.Name + " for updates…", tone: toneInfo}
+		if model.checking == plugin.UpdateSource {
+			return model, nil
+		}
+		return model, model.checkSource(plugin.UpdateSource)
+	}
+	return model.decideUpdate(plugin)
+}
+
+// decideUpdate says a checked plugin is up to date or cannot be reached, or opens the update card with only it ticked.
+func (model Model) decideUpdate(plugin plugins.PluginDto) (tea.Model, tea.Cmd) {
 	switch model.checks[plugin.UpdateSource].Mark {
 	case gitimport.MarkUpToDate:
 		model.status = statusVo{text: plugin.Name + " is up to date", tone: toneSuccess}

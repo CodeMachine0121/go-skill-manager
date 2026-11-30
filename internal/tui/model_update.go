@@ -295,28 +295,40 @@ func (model Model) checkNext() (Model, tea.Cmd) {
 		if _, done := model.checks[source.Key]; done {
 			continue
 		}
-		key := source.Key
-		model.checking = key
-		return model, func() tea.Msg {
-			check, err := model.dependencies.GitImport.CheckSource(model.ctx, key)
-			if err != nil {
-				check = gitimport.SourceCheckDto{Mark: gitimport.MarkUnreachable, Reason: err.Error()}
-			}
-			return sourceCheckedMsg{key: key, check: check}
-		}
+		model.checking = source.Key
+		return model, model.checkSource(source.Key)
 	}
 	return model, nil
 }
 
+// checkSource checks one update source in the background; a check that fails marks it unreachable.
+func (model Model) checkSource(key string) tea.Cmd {
+	return func() tea.Msg {
+		check, err := model.dependencies.GitImport.CheckSource(model.ctx, key)
+		if err != nil {
+			check = gitimport.SourceCheckDto{Mark: gitimport.MarkUnreachable, Reason: err.Error()}
+		}
+		return sourceCheckedMsg{key: key, check: check}
+	}
+}
+
 // receiveCheck records one source's update check and moves on to the next.
-func (model Model) receiveCheck(message sourceCheckedMsg) (Model, tea.Cmd) {
-	model.checking = ""
+func (model Model) receiveCheck(message sourceCheckedMsg) (tea.Model, tea.Cmd) {
+	if model.checking == message.key {
+		model.checking = ""
+	}
 	checks := maps.Clone(model.checks)
 	if checks == nil {
 		checks = map[string]gitimport.SourceCheckDto{}
 	}
 	checks[message.key] = message.check
 	model.checks = checks
+	if awaiting := model.plugins.awaiting; awaiting != nil && awaiting.UpdateSource == message.key {
+		model.plugins.awaiting = nil
+		decided, command := model.decideUpdate(*awaiting)
+		next, more := decided.(Model).checkNext()
+		return next, tea.Batch(command, more)
+	}
 	return model.checkNext()
 }
 

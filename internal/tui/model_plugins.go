@@ -13,6 +13,8 @@ type pluginsModel struct {
 	plugins []plugins.PluginDto
 	cursor  int
 	column  int
+	// awaiting is the plugin whose update check U waits for before saying what to do.
+	awaiting *plugins.PluginDto
 }
 
 // listPlugins reads the library's plugins for the card.
