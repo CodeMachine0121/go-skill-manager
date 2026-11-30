@@ -106,6 +106,16 @@ func (tree SourceTreeDomain) InspectBundle(bundle string) (SourceInspectionVo, e
 	return SourceInspectionVo{Kind: kind, Bundle: bundle, Skills: skills, Commands: commands, Excluded: excluded}, nil
 }
 
+// PlaceOf says where skillFolder sits in this tree, taken as a plugin, and which folders of the tree are skills.
+func (tree SourceTreeDomain) PlaceOf(skillFolder string) (PluginPlaceVo, error) {
+	skillFolders, err := tree.SkillFolders()
+	if err != nil {
+		return PluginPlaceVo{}, err
+	}
+	place, _ := filepath.Rel(tree.root, skillFolder)
+	return PluginPlaceVo{Place: filepath.ToSlash(place), SkillFolders: skillFolders}, nil
+}
+
 // SkillFolders lists the tree's skill folders as slash paths relative to the tree, as an inspection finds them.
 func (tree SourceTreeDomain) SkillFolders() ([]string, error) {
 	skills, err := tree.discoverSkills()

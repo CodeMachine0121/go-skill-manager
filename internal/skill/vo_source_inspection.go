@@ -68,3 +68,9 @@ type SharedChangesVo struct {
 	Edited  bool
 	Changed []string
 }
+
+// PluginPlaceVo is where a skill folder sits in its plugin (a slash path), and the plugin's skill folders.
+type PluginPlaceVo struct {
+	Place        string
+	SkillFolders []string
+}

@@ -367,17 +367,16 @@ func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory 
 // given), at its place inside the plugin found at pluginRoot in the download.
 func pluginPlacement(origin hub.OriginVo, download, pluginRoot, skillFolder, folderAs string) (hub.PluginPlacementVo, error) {
 	source, _ := NewUpdateSourceVo(hub.LibrarySkillDto{Kind: hub.KindOwned, Origin: origin})
-	skillFolders, err := skill.NewSourceTreeDomain(pluginRoot).SkillFolders()
+	place, err := skill.NewSourceTreeDomain(pluginRoot).PlaceOf(skillFolder)
 	if err != nil {
 		return hub.PluginPlacementVo{}, err
 	}
-	place, _ := filepath.Rel(pluginRoot, skillFolder)
 	folder := source.Folder
 	if folderAs != "" {
 		folder = folderAs
 	}
-	return hub.PluginPlacementVo{Folder: folder, Source: source.PluginSource, Root: pluginRoot, Place: filepath.ToSlash(place),
-		SkillFolders: skillFolders, DisplayRoot: download}, nil
+	return hub.PluginPlacementVo{Folder: folder, Source: source.PluginSource, Root: pluginRoot, Place: place.Place,
+		SkillFolders: place.SkillFolders, DisplayRoot: download}, nil
 }
 
 func updatedMessage(name, commit string, dryRun bool) string {
