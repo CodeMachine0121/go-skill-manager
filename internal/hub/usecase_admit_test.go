@@ -298,8 +298,12 @@ func TestLibraryUseCase_LoadFailure(t *testing.T) {
 	_, snapshotErr := useCase.Snapshot(ctx)
 	_, sharedErr := useCase.ReplaceShared(ctx, SharedReplacementRequest{})
 	_, regroupErr := useCase.Regroup(ctx, RegroupRequest{})
+	_, connectSkillsErr := useCase.ConnectSkills(ctx, SkillsConnectionRequest{})
+	_, disconnectSkillsErr := useCase.DisconnectSkills(ctx, SkillsDisconnectionRequest{})
+	_, removeSkillsErr := useCase.RemoveSkills(ctx, SkillsRemovalRequest{})
 
-	for _, err := range []error{admitErr, connectErr, disconnectErr, removeErr, replaceErr, repairErr, rebuildErr, snapshotErr, sharedErr, regroupErr} {
+	for _, err := range []error{admitErr, connectErr, disconnectErr, removeErr, replaceErr, repairErr, rebuildErr, snapshotErr, sharedErr, regroupErr,
+		connectSkillsErr, disconnectSkillsErr, removeSkillsErr} {
 		assert.ErrorContains(t, err, "load registry")
 	}
 }

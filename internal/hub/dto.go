@@ -22,6 +22,28 @@ type DisconnectionRequest struct {
 	DryRun     bool
 }
 
+// SkillsConnectionRequest gives a set of library skills to assistants in one change.
+type SkillsConnectionRequest struct {
+	Skills     []string
+	Assistants []provider.Assistant
+	DryRun     bool
+}
+
+// SkillsDisconnectionRequest takes a set of library skills away from assistants in one change.
+type SkillsDisconnectionRequest struct {
+	Skills     []string
+	Assistants []provider.Assistant
+	DryRun     bool
+}
+
+// SkillsRemovalRequest removes a set of skills from the library in one change.
+type SkillsRemovalRequest struct {
+	Skills []string
+	// Confirmed allows deleting owned skills.
+	Confirmed bool
+	DryRun    bool
+}
+
 // RemovalRequest removes a skill from the library.
 type RemovalRequest struct {
 	Skill string

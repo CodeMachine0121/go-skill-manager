@@ -209,6 +209,18 @@ func (library *LibraryDomain) RemoveSkill(name string) {
 	library.connections = kept
 }
 
+// LinkedInPlace tells whether linked skill name links the very folder it was taken in from, which then still holds
+// it where it came from.
+func (library *LibraryDomain) LinkedInPlace(name string) bool {
+	record := library.skills[name]
+	info, err := os.Lstat(record.Origin.Path)
+	if err != nil || !info.IsDir() || Kind(record.Kind) != KindLinked {
+		return false
+	}
+	resolvedOrigin, _ := filepath.EvalSymlinks(record.Origin.Path)
+	return resolvedOrigin == record.Target
+}
+
 // SetOrigin replaces where skill name came from.
 func (library *LibraryDomain) SetOrigin(name string, origin OriginRecord) {
 	record := library.skills[name]
