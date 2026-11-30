@@ -47,6 +47,7 @@ make lint     # golangci-lint run
 make check    # lint + test; run before calling work done
 make demo     # run a realistic session in a throw-away Docker container
 make test-linux  # run the suite on Linux in Docker
+make dist VERSION=v1.2.3  # release archives + checksums into dist/ (pushing a v* tag does this in CI)
 ```
 
 ```bash
