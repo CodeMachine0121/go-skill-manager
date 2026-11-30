@@ -289,7 +289,8 @@ pdf                                ·       ●      ·
 - **狀態格**：`✓ ● ⚠ ✗` 是帶底色的小方塊（綠 / 藍 / 黃 / 紅），`·` 為灰色；游標所在的格子實心反白。
 - **展開列**：選中的 skill 下方顯示內容路徑（linked 為原始位置）、來源 repo 與 description、每個 provider 的狀態文字、游標欄位上按鍵會做什麼，以及 notes。
 - **捲動與尺寸**：依終端機大小排版，列表超出時捲動並顯示「↑ / ↓ N more」；寬度不到 84 欄時欄位變窄，卡片只顯示 provider 代號。
-- **底部**：一行操作結果（成功綠色、失敗紅色，下一次按鍵後清除）或篩選狀態；一行依目前選取內容變化的按鍵提示。
+- **底部**：一行操作結果（成功綠色、失敗紅色，下一次按鍵後清除）或篩選狀態；沒有其他訊息時，若背景檢查發現有新版，顯示「N update(s) available · press U」；一行依目前選取內容變化的按鍵提示。
+- **背景檢查**：開畫面、按 `r`、或出現新的更新來源時，逐一以 dry-run 檢查每個來源有沒有新版；不會阻擋操作，也不改動任何東西。
 
 按鍵：
 
@@ -301,8 +302,9 @@ pdf                                ·       ●      ·
 | `enter` | 收編「not in hub」的 skill：多個 provider 都有時先選來源，再顯示計畫，按 `y` 才搬移 |
 | `d` | 移除 Hub skill（同 `remove`）：先選「刪除」（linked 只移出 Hub、保留原資料夾）或「搬回原 provider」（同 `--restore`），再顯示計畫，按 `y` 才執行 |
 | `g` | 匯入精靈：Repository → Skills（勾選，已在 Hub 的不可選）→ Assistants（勾選要連結的 provider）→ Review（dry-run 計畫）→ Enter 匯入 |
+| `U` | 更新 plugin：卡片列出所有更新來源（marketplace 的每個 plugin，或一般 repo 各一項）與狀態（update available / up to date / checking… / unreachable / no longer listed），有新版的預設勾選 → Enter 預覽每個 skill 的變化（改過的 skill 標「you edited it · kept」，預設保留，`space` 改成覆蓋，`d` 看哪些檔案不同）→ Enter 套用 |
 | `/`、`f`、`esc` | 名稱篩選；循環「全部 / 需要注意 / 目前 provider 缺少的」；清除篩選 |
-| `?`、`r`、`q` | 按鍵說明卡、重新整理、離開 |
+| `?`、`r`、`q` | 按鍵說明卡、重新整理（並重新檢查更新）、離開 |
 
 確認、匯入精靈與說明都是浮在矩陣上方的置中卡片，背景淡化。
 
