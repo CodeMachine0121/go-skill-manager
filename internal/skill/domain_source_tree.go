@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -61,7 +62,7 @@ func (tree SourceTreeDomain) Inspect() (SourceInspectionVo, error) {
 		return tree.inspectMarketplace(plugins)
 	}
 	if bundle, found := tree.bundleName(); found {
-		return tree.inspectBundle(bundle)
+		return tree.InspectBundle(bundle)
 	}
 	if fileExists(filepath.Join(tree.root, DocumentFileName)) {
 		return SourceInspectionVo{
@@ -79,7 +80,8 @@ func (tree SourceTreeDomain) Inspect() (SourceInspectionVo, error) {
 	return SourceInspectionVo{Kind: SourceKindCollection, Skills: skills}, nil
 }
 
-func (tree SourceTreeDomain) inspectBundle(bundle string) (SourceInspectionVo, error) {
+// InspectBundle finds the skills, slash commands (named after bundle) and parts not taken of one bundle folder.
+func (tree SourceTreeDomain) InspectBundle(bundle string) (SourceInspectionVo, error) {
 	skills, err := tree.discoverSkills()
 	if err != nil {
 		return SourceInspectionVo{}, err
@@ -108,7 +110,7 @@ func (tree SourceTreeDomain) inspectMarketplace(plugins []string) (SourceInspect
 	inspection := SourceInspectionVo{Kind: SourceKindMarketplace}
 	excluded := map[string]bool{}
 	for _, plugin := range plugins {
-		part, err := NewSourceTreeDomain(plugin).inspectBundle(filepath.Base(plugin))
+		part, err := NewSourceTreeDomain(plugin).InspectBundle(filepath.Base(plugin))
 		if err != nil {
 			return SourceInspectionVo{}, err
 		}
@@ -146,7 +148,9 @@ func (tree SourceTreeDomain) bundleName() (string, bool) {
 	return "", false
 }
 
-func (tree SourceTreeDomain) marketplacePlugins() ([]string, bool) {
+// Marketplace reads the tree's marketplace file. It is found only when it lists at least one plugin; a plugin
+// with no name is named after its folder or repository, and a name listed twice keeps its first entry.
+func (tree SourceTreeDomain) Marketplace() (MarketplaceVo, bool) {
 	for _, manifest := range marketplaceManifests {
 		content, err := os.ReadFile(filepath.Join(tree.root, manifest))
 		if err != nil {
@@ -154,30 +158,54 @@ func (tree SourceTreeDomain) marketplacePlugins() ([]string, bool) {
 		}
 		var fields struct {
 			Plugins []struct {
-				Source json.RawMessage `json:"source"`
+				Name        string          `json:"name"`
+				Description string          `json:"description"`
+				Source      json.RawMessage `json:"source"`
 			} `json:"plugins"`
 		}
 		if json.Unmarshal(content, &fields) != nil {
 			continue
 		}
-		plugins := []string{}
+		marketplace := MarketplaceVo{}
+		seen := map[string]bool{}
 		for _, plugin := range fields.Plugins {
-			var source string
-			if json.Unmarshal(plugin.Source, &source) != nil {
+			source := NewPluginSourceVo(plugin.Source, tree.root)
+			name := plugin.Name
+			switch {
+			case name != "":
+			case source.Kind == PluginSourceLocal:
+				name = filepath.Base(source.Path)
+			case source.Kind == PluginSourceRepository:
+				name = strings.TrimSuffix(path.Base(source.URL), ".git")
+			}
+			if name == "" || seen[name] {
 				continue
 			}
-			path := filepath.Clean(filepath.Join(tree.root, source))
-			if strings.HasPrefix(path, filepath.Clean(tree.root)) && pathExists(path) {
-				plugins = append(plugins, path)
-			}
+			seen[name] = true
+			marketplace.Plugins = append(marketplace.Plugins, MarketplacePluginVo{Name: name, Description: plugin.Description, Source: source})
 		}
-		// A marketplace whose plugins all live elsewhere (a URL or another repository, often this very one)
-		// says nothing about this tree, so the tree is inspected as if it had no marketplace.
-		if len(plugins) > 0 {
-			return plugins, true
+		if len(marketplace.Plugins) > 0 {
+			return marketplace, true
 		}
 	}
-	return nil, false
+	return MarketplaceVo{}, false
+}
+
+// marketplacePlugins is the folders of the plugins the marketplace keeps inside this tree. A marketplace whose
+// plugins all live elsewhere (a URL or another repository, often this very one) says nothing about this tree,
+// so the tree is then inspected as if it had no marketplace.
+func (tree SourceTreeDomain) marketplacePlugins() ([]string, bool) {
+	marketplace, found := tree.Marketplace()
+	if !found {
+		return nil, false
+	}
+	plugins := []string{}
+	for _, plugin := range marketplace.Plugins {
+		if plugin.Source.Kind == PluginSourceLocal {
+			plugins = append(plugins, plugin.Source.Path)
+		}
+	}
+	return plugins, len(plugins) > 0
 }
 
 func (tree SourceTreeDomain) discoverSkills() ([]DiscoveredSkillVo, error) {
