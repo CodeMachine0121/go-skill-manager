@@ -75,6 +75,12 @@ func (useCase *InventoryUseCase) Overview(ctx context.Context, request OverviewR
 	for _, librarySkill := range snapshot.Skills {
 		overview.Library = append(overview.Library, useCase.libraryRow(librarySkill, own))
 	}
+	for _, plugin := range snapshot.Plugins {
+		for _, status := range plugin.AutomaticActions {
+			overview.AutomaticActions = append(overview.AutomaticActions, AutomaticActionLineDto{Plugin: plugin.Name,
+				Assistant: status.Assistant, State: status.State, Action: status.Action, Reason: status.Reason})
+		}
+	}
 	for _, row := range unmanaged {
 		overview.Unmanaged = append(overview.Unmanaged, row)
 	}

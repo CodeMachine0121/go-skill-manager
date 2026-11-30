@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 	"github.com/CodeMachine0121/go-skill-manager/internal/terminal"
 )
@@ -103,6 +104,9 @@ func (presenter OverviewPresenter) Present(overview OverviewDto) error {
 	if err := presenter.table.Flush(); err != nil {
 		return err
 	}
+	for _, line := range overview.AutomaticActions {
+		notes = append(notes, presenter.automaticActionNote(line))
+	}
 	for _, note := range notes {
 		fmt.Fprintln(presenter.writer, note)
 	}
@@ -117,4 +121,22 @@ func (presenter OverviewPresenter) cells(row RowDto, columns []AssistantDto) []s
 		cells = append(cells, row.States[column.Key].Mark())
 	}
 	return cells
+}
+
+// automaticActionNote words how one plugin's automatic actions stand in one assistant.
+func (presenter OverviewPresenter) automaticActionNote(line AutomaticActionLineDto) string {
+	where := line.Assistant.DisplayName()
+	switch line.State {
+	case hub.AutomaticActionsNotSetUp:
+		return fmt.Sprintf("automatic actions of %s: not set up yet in %s — update or repair to set them up", line.Plugin, where)
+	case hub.AutomaticActionsWillNotRun:
+		if line.Action == "" {
+			return fmt.Sprintf("automatic actions of %s: will not run in %s: %s", line.Plugin, where, line.Reason)
+		}
+		return fmt.Sprintf("automatic actions of %s: will not run in %s: %s: %s", line.Plugin, where, line.Action, line.Reason)
+	case hub.AutomaticActionsRunsItself:
+		return fmt.Sprintf("automatic actions of %s: %s runs %s itself", line.Plugin, where, line.Plugin)
+	default:
+		return fmt.Sprintf("automatic actions of %s: on in %s", line.Plugin, where)
+	}
 }

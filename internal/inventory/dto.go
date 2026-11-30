@@ -35,9 +35,21 @@ type RowDto struct {
 	MissingFiles []string `json:"missingFiles,omitempty"`
 }
 
+// AutomaticActionLineDto tells how one plugin's automatic actions stand in one assistant.
+type AutomaticActionLineDto struct {
+	Plugin    string             `json:"plugin"`
+	Assistant provider.Assistant `json:"assistant"`
+	// State is on, not set up yet, will not run, or runs the plugin itself.
+	State  string `json:"state"`
+	Action string `json:"action,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
 // OverviewDto is the whole overview.
 type OverviewDto struct {
 	Assistants []AssistantDto `json:"columns"`
 	Library    []RowDto       `json:"skills"`
 	Unmanaged  []RowDto       `json:"notInLibrary"`
+	// AutomaticActions tells how every plugin's automatic actions stand in the assistants it is given to.
+	AutomaticActions []AutomaticActionLineDto `json:"automaticActions,omitempty"`
 }
