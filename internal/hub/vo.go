@@ -133,3 +133,9 @@ func (admission AdmissionVo) TargetName() string {
 	}
 	return admission.Name
 }
+
+// PluginSkillsVo is a plugin of the library and the skills it holds there.
+type PluginSkillsVo struct {
+	Name   string
+	Skills []string
+}

@@ -29,6 +29,10 @@ var (
 	ErrNotPluginFolder = errors.New("the library has no plugin folder with this name")
 	// ErrNotHeldAlone means the skill is not an owned skill held on its own, so it cannot be moved into a plugin folder.
 	ErrNotHeldAlone = errors.New("only an owned skill held on its own can be moved into its plugin folder")
+	// ErrUnknownPlugin means no plugin in the library has the given name.
+	ErrUnknownPlugin = errors.New("is not a plugin in the library")
+	// ErrAmbiguousPlugin means several plugins in the library have the given name.
+	ErrAmbiguousPlugin = errors.New("several plugins in the library have this name; name one of them by its key")
 	// ErrPathExists means a step would overwrite something.
 	ErrPathExists = errors.New("something already exists at this path")
 )
