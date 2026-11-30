@@ -21,7 +21,7 @@
 
 | 角色 | 說明 |
 |---|---|
-| **`~/.skills/`（Hub）** | 唯一存放 skill 內容的地方。每個 skill 一個資料夾。 |
+| **`~/.skills/`（Hub）** | 唯一存放 skill 內容的地方。從 plugin / repo 來的 skill 放在該 plugin 的資料夾（plugin folder）裡、位置與 plugin 內相同，連同 plugin 的共用檔案；其他 skill 各自一個資料夾。 |
 | **Provider 目錄** | 只放指向 Hub 的 symlink，不放實體內容。 |
 | **Skill Manager** | 負責把 skill 收進 Hub、建立 / 移除 provider 連結、列出狀態。 |
 
@@ -37,15 +37,30 @@
 
 ```text
 ~/.skills/
-├── clarify/                  # owned: real directory (moved in or downloaded)
+├── my-notes/                 # owned, held alone: moved in from an assistant
 │   └── SKILL.md
 ├── prd -> ~/workspace/.../sdd-skills/skills/prd   # linked: lives in a git repo
-├── react-best-practices/     # owned: copied from GitHub
-├── sdd-skills--review/       # generated: converted from a slash command
+├── sdd-skills/               # plugin folder: laid out as the plugin
+│   ├── scripts/jev_client.py #   shared files (every file of the plugin outside its skills)
+│   └── skills/
+│       ├── clarify/          #   owned: the chosen skills only, at their place in the plugin
+│       └── contract/
+├── agent-skills/             # plugin folder of a plain repository (named after the repository)
+│   └── skills/react-best-practices/
+├── sdd-skills--review/       # generated: converted from a slash command (held alone)
 └── .skillmgr/                # metadata (dot-prefixed; never treated as a skill)
     ├── registry.json
     └── cache/<owner>__<repo>/    # GitHub clones used for import & update
 ```
+
+**Plugin folder**：skill 的腳本常從自己的位置往上找 plugin 的共用檔案（例如 `Path(__file__).parents[3] / "scripts"`），所以 plugin 的結構要原樣保留。
+
+- 從 marketplace plugin、一般 repo、assistant 已安裝的 plugin 匯入的 skill，放在 `~/.skills/<plugin>/<place>`；assistant 的連結仍以 skill 名稱命名（`~/.claude/skills/clarify → ~/.skills/sdd-skills/skills/clarify`）。
+- 資料夾名稱 = plugin 名稱（一般 repo 用 repo 名稱）。名稱已被另一個來源或單獨放的 skill 使用時，詢問另一個名稱（`--plugin-as`）；沒人可問時不做任何變更。
+- 沒選的 skill 不放進來；plugin 本身就是那個 skill（沒有其他檔案）時照舊單獨放。
+- 匯入時只讀（不執行）skill 資料夾內的腳本，找出它們會用到、但連保留的 plugin 裡都沒有的檔案，在預覽、`ls`、TUI 上提示「will not find …」，不阻擋匯入。
+- `update` 一併更新共用檔案；改過的共用檔案與改過的 skill 一樣預設保留。移除 plugin 的最後一個 skill 時，整個 plugin folder 一起刪除。
+- 舊版單獨放的 skill 用 `skillmgr regroup` 搬進 plugin folder（先預覽，保留修改，來源連不到的略過）。
 
 ### 2.1 Hub 裡的三種 skill
 
@@ -112,6 +127,8 @@
 ```
 
 `managedLinks` 記錄 skillmgr 建立的每一條 symlink，移除時只動這份清單內的項目。
+
+放在 plugin folder 的 skill 另記 `"plugin": "sdd-skills", "place": "skills/clarify"`；registry 頂層的 `"plugins": { "sdd-skills": { "source": "…", "contentHash": "sha256:…" } }` 記下 plugin folder 屬於哪個來源，以及共用檔案最後寫入時的指紋。`contentHash` 也把「檔案可否執行」算進去；舊版紀錄（不含可否執行）仍視為相符。
 
 從 marketplace 的 plugin 匯入的 skill，`repository` / `reference` / `commit` 記的是 **plugin 所在的 repo**，另外記下 `marketplace`（與其 `marketplaceReference`）、plugin 名稱 `bundle`，以及 plugin 在 repo 內的資料夾 `bundlePath`；`update` 靠這些重新讀 marketplace、找到 plugin 現在的位置。
 
@@ -319,6 +336,7 @@ skillmgr ls [--missing P] [--provider P] [--unmanaged] [--json]
 skillmgr add [<name> | <path> | <owner/repo> | <github-url>]
              [--providers claude,codex,antigravity] [--as <new-name>] [--yes]
              [--plugins <plugin>,…]   # marketplace: plugins to take
+             [--plugin-as <folder>]   # keep the plugin's skills in another plugin folder name
 
 skillmgr link   <skill> --to   claude,codex,antigravity
 skillmgr unlink <skill> --from codex
@@ -326,6 +344,7 @@ skillmgr unlink <skill> --from codex
 skillmgr remove <skill> [--restore]   # unlink everywhere; delete or move back
 skillmgr update [<skill>]             # refresh GitHub-sourced skills (marketplace skills follow the marketplace)
 skillmgr sync                         # regenerate commands, repair broken links
+skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin folders
 ```
 
 **同名衝突**：Hub 已有同名 skill 時，詢問「改名（`--as`）/ 略過 / 覆蓋（僅限 owned 且來源相同）」。
