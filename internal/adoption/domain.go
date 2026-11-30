@@ -64,13 +64,12 @@ func (domain CandidateDomain) placed(assistants []provider.Assistant, as string)
 		admission.Origin = hub.OriginVo{Type: hub.OriginBundle, Assistant: candidate.Assistant, Path: candidate.Path}
 		admission.Assistants = without(assistants, candidate.Assistant)
 		if bundle, found := skill.NewFolderDomain(candidate.Path).EnclosingBundle(); found {
-			skillFolders, err := skill.NewSourceTreeDomain(bundle.Root).SkillFolders()
+			place, err := skill.NewSourceTreeDomain(bundle.Root).PlaceOf(candidate.Path)
 			if err != nil {
 				return hub.AdmissionVo{}, err
 			}
-			place, _ := filepath.Rel(bundle.Root, candidate.Path)
 			admission.Plugin = &hub.PluginPlacementVo{Folder: bundle.Name, Source: "installed " + string(candidate.Assistant) + " " + bundle.Name,
-				Root: bundle.Root, Place: filepath.ToSlash(place), SkillFolders: skillFolders, DisplayRoot: bundle.Root}
+				Root: bundle.Root, Place: place.Place, SkillFolders: place.SkillFolders, DisplayRoot: bundle.Root}
 		}
 	case FormFolder:
 		admission.Placement = hub.PlacementLink

@@ -359,3 +359,15 @@ func TestFolderDomain_ReachedPaths_UnreadableScript(t *testing.T) {
 
 	assert.Error(t, err)
 }
+
+func TestSourceTreeDomain_PlaceOf(t *testing.T) {
+	root := t.TempDir()
+	writeTree(t, root, map[string]string{"skills/a/SKILL.md": skillDocument, "skills/b/SKILL.md": skillDocument, "scripts/x.py": "x"})
+
+	place, err := NewSourceTreeDomain(root).PlaceOf(filepath.Join(root, "skills", "b"))
+	_, goneErr := NewSourceTreeDomain(filepath.Join(root, "gone")).PlaceOf(filepath.Join(root, "gone", "x"))
+
+	require.NoError(t, err)
+	assert.Equal(t, PluginPlaceVo{Place: "skills/b", SkillFolders: []string{"skills/a", "skills/b"}}, place)
+	assert.Error(t, goneErr)
+}
