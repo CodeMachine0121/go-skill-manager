@@ -10,6 +10,8 @@ type changeStep interface {
 	apply() error
 	undo() error
 	describe() string
+	// journal is what the step finds before it starts, enough to roll it back after an interruption.
+	journal() JournalStepRecord
 }
 
 // finalizingStep has work that may only happen once every step of the plan succeeded.
@@ -43,18 +45,36 @@ func (plan *ChangePlanDomain) Describe() []string {
 	return descriptions
 }
 
-// Execute applies every step in order. If one fails, the steps already applied are undone in reverse order.
-func (plan *ChangePlanDomain) Execute() error {
+// Execute applies every step in order, writing each down in journal first when one is given. If a step fails, the
+// steps already applied are undone in reverse order. Should the process die in between, the journal is left behind
+// for the change to be rolled back later.
+func (plan *ChangePlanDomain) Execute(journal *ChangeJournalDomain) error {
 	for index, step := range plan.steps {
-		if err := step.apply(); err != nil {
+		var err error
+		if journal != nil {
+			err = journal.Begin(step.journal())
+		}
+		if err == nil {
+			err = step.apply()
+		}
+		if err != nil {
 			undoErrors := []error{}
 			for undoIndex := index - 1; undoIndex >= 0; undoIndex-- {
 				if undoErr := plan.steps[undoIndex].undo(); undoErr != nil {
 					undoErrors = append(undoErrors, fmt.Errorf("undo %q: %w", plan.steps[undoIndex].describe(), undoErr))
 				}
 			}
+			if journal != nil && len(undoErrors) == 0 {
+				undoErrors = append(undoErrors, journal.Finish())
+			}
 			failure := fmt.Errorf("%q: %w: %w", step.describe(), err, ErrChangeFailed)
 			return errors.Join(append([]error{failure}, undoErrors...)...)
+		}
+	}
+	if journal != nil {
+		if err := journal.Finish(); err != nil {
+			return fmt.Errorf("the change was made, but %w; remove %s by hand before changing the library again",
+				err, journal.path)
 		}
 	}
 	for _, step := range plan.steps {

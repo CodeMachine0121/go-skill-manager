@@ -16,7 +16,7 @@ func TestRewriteSettingsStep(t *testing.T) {
 		plan := &ChangePlanDomain{}
 		plan.Add(newRewriteSettingsStep(path, []byte("planned from"), true, []byte("ours"), "turn on"))
 
-		err := plan.Execute()
+		err := plan.Execute(nil)
 
 		assert.ErrorIs(t, err, ErrSettingsChanged)
 		assert.Equal(t, "newer", readFile(t, path))

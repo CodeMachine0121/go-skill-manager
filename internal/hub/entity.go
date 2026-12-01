@@ -57,6 +57,42 @@ type OriginRecord struct {
 	BundlePath           string `json:"bundlePath,omitempty"`
 }
 
+// JournalRecord is a change in progress: each step is written down before it starts, so a change that was
+// interrupted (the process killed, the machine powered off) can be rolled back the next time.
+type JournalRecord struct {
+	Steps []JournalStepRecord `json:"steps"`
+}
+
+// JournalStepRecord is one step of a change, with what it found before it began. The fields used depend on Kind:
+//   - move: From, To; Existed tells whether To existed already.
+//   - copy: To; Existed as for move.
+//   - write: Path; Directory is the folder the step creates and Existed whether it existed already; Target is the
+//     link Path was, HadPrevious and Previous the content it had.
+//   - link: Path, Target; Existed tells whether Path existed already.
+//   - unlink: Path, and the Target it pointed to.
+//   - remove: Path, moved to the trash at To.
+//   - registry: the Registry as it was.
+//   - settings: Path; HadPrevious and Previous as for write, Content what the step writes, Directory the folder it
+//     creates when Existed is false.
+type JournalStepRecord struct {
+	Kind        string          `json:"kind"`
+	Path        string          `json:"path,omitempty"`
+	From        string          `json:"from,omitempty"`
+	To          string          `json:"to,omitempty"`
+	Target      string          `json:"target,omitempty"`
+	Directory   string          `json:"directory,omitempty"`
+	Existed     bool            `json:"existed,omitempty"`
+	HadPrevious bool            `json:"hadPrevious,omitempty"`
+	Previous    []byte          `json:"previous,omitempty"`
+	Content     []byte          `json:"content,omitempty"`
+	Registry    *RegistryRecord `json:"registry,omitempty"`
+}
+
+// ToDomain is the step as something that can be rolled back.
+func (record JournalStepRecord) ToDomain() InterruptedStepDomain {
+	return InterruptedStepDomain{record: record}
+}
+
 // ConnectionRecord is a link skillmgr created so an assistant can use a library skill.
 type ConnectionRecord struct {
 	Skill     string `json:"skill"`

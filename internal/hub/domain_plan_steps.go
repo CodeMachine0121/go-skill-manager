@@ -39,6 +39,10 @@ func (step moveTreeStep) describe() string {
 	return step.description
 }
 
+func (step moveTreeStep) journal() JournalStepRecord {
+	return JournalStepRecord{Kind: "move", From: step.from, To: step.to, Existed: present(step.to)}
+}
+
 func (step moveTreeStep) move(from, to string) error {
 	if _, err := os.Lstat(to); err == nil {
 		return fmt.Errorf("%s: %w", to, ErrPathExists)
@@ -120,6 +124,10 @@ func (step copyTreeStep) describe() string {
 	return step.description
 }
 
+func (step copyTreeStep) journal() JournalStepRecord {
+	return JournalStepRecord{Kind: "copy", To: step.to, Existed: present(step.to)}
+}
+
 // writeFileStep writes a file, optionally creating the folder that holds it. A file that is a link is replaced by
 // a regular file rather than written through, so the file it pointed to is never changed.
 type writeFileStep struct {
@@ -185,6 +193,22 @@ func (step writeFileStep) describe() string {
 	return step.description
 }
 
+func (step writeFileStep) journal() JournalStepRecord {
+	record := JournalStepRecord{Kind: "write", Path: step.path}
+	if step.createDirectory != "" {
+		record.Directory, record.Existed = step.createDirectory, present(step.createDirectory)
+		return record
+	}
+	if target, err := os.Readlink(step.path); err == nil {
+		record.Target = target
+		return record
+	}
+	if content, err := os.ReadFile(step.path); err == nil {
+		record.HadPrevious, record.Previous = true, content
+	}
+	return record
+}
+
 // createSymlinkStep creates a link at path pointing to target.
 type createSymlinkStep struct {
 	path        string
@@ -211,6 +235,10 @@ func (step createSymlinkStep) undo() error {
 
 func (step createSymlinkStep) describe() string {
 	return step.description
+}
+
+func (step createSymlinkStep) journal() JournalStepRecord {
+	return JournalStepRecord{Kind: "link", Path: step.path, Target: step.target, Existed: present(step.path)}
 }
 
 // removeSymlinkStep removes the link at path.
@@ -247,6 +275,11 @@ func (step removeSymlinkStep) describe() string {
 	return step.description
 }
 
+func (step removeSymlinkStep) journal() JournalStepRecord {
+	target, _ := os.Readlink(step.path)
+	return JournalStepRecord{Kind: "unlink", Path: step.path, Target: target}
+}
+
 // removeTreeStep moves a folder into the library's trash and deletes it only once the whole plan succeeded.
 type removeTreeStep struct {
 	path        string
@@ -277,6 +310,10 @@ func (step removeTreeStep) finalize() {
 
 func (step removeTreeStep) describe() string {
 	return step.description
+}
+
+func (step removeTreeStep) journal() JournalStepRecord {
+	return JournalStepRecord{Kind: "remove", Path: step.path, To: step.trash}
 }
 
 // saveRegistryStep persists the library's remembered state, fingerprinting freshly written skills first.
@@ -327,6 +364,11 @@ func (step saveRegistryStep) undo() error {
 
 func (step saveRegistryStep) describe() string {
 	return ""
+}
+
+func (step saveRegistryStep) journal() JournalStepRecord {
+	previous := step.previous
+	return JournalStepRecord{Kind: "registry", Registry: &previous}
 }
 
 func removeAll(path string) error {
@@ -437,6 +479,12 @@ func (step rewriteSettingsStep) undo() error {
 
 func (step rewriteSettingsStep) describe() string {
 	return step.description
+}
+
+func (step rewriteSettingsStep) journal() JournalStepRecord {
+	directory := filepath.Dir(step.path)
+	return JournalStepRecord{Kind: "settings", Path: step.path, HadPrevious: step.existed, Previous: step.expected,
+		Content: step.content, Directory: directory, Existed: present(directory)}
 }
 
 // write replaces the settings file in one rename, so a crash never leaves the developer's settings cut short; the

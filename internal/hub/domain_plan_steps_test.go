@@ -38,6 +38,10 @@ func (step recordingStep) undo() error {
 
 func (step recordingStep) describe() string { return step.name }
 
+func (step recordingStep) journal() JournalStepRecord {
+	return JournalStepRecord{Kind: "copy", To: step.name, Existed: true}
+}
+
 func TestChangePlanDomain_ExecuteUndoesInReverseOrder(t *testing.T) {
 	log := []string{}
 	plan := &ChangePlanDomain{}
@@ -46,7 +50,7 @@ func TestChangePlanDomain_ExecuteUndoesInReverseOrder(t *testing.T) {
 	plan.Add(recordingStep{name: "third", applyErr: errors.New("boom"), log: &log})
 	plan.Add(recordingStep{name: "never", log: &log})
 
-	err := plan.Execute()
+	err := plan.Execute(nil)
 
 	assert.ErrorIs(t, err, ErrChangeFailed)
 	assert.ErrorContains(t, err, `"third": boom`)

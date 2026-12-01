@@ -23,6 +23,10 @@ var (
 	ErrNotGenerated = errors.New("the skill was not made from a slash command")
 	// ErrChangeFailed means a step failed and every completed step was undone.
 	ErrChangeFailed = errors.New("the change failed and every completed step was undone")
+	// ErrInterruptedChange means an earlier change stopped half-way and has not been rolled back yet.
+	ErrInterruptedChange = errors.New("an earlier change was interrupted; run `skillmgr sync` to roll it back first")
+	// ErrCorruptJournal means the record of an interrupted change cannot be read.
+	ErrCorruptJournal = errors.New("the record of the interrupted change cannot be read")
 	// ErrLibraryBusy means another skillmgr kept changing the library for longer than a change waits.
 	ErrLibraryBusy = errors.New("another skillmgr is changing the library; try again once it has finished")
 	// ErrInvalidPluginFolder means a plugin folder name, or a skill's place in it, would lead outside the library.

@@ -307,12 +307,37 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 		return ChangeReportDto{}, err
 	}
 	defer release()
+	report := ChangeReportDto{DryRun: request.DryRun}
+	if journal := NewChangeJournalDomain(useCase.root); journal.Interrupted() {
+		if request.DryRun {
+			steps, err := journal.Steps()
+			if err != nil {
+				return report, err
+			}
+			report.Changes = []string{fmt.Sprintf("roll back the interrupted change (%d steps)", len(steps))}
+			return report, nil
+		}
+		undone, err := journal.RollBack(ctx, useCase.repository)
+		report.Changes = append(report.Changes, undone...)
+		if err != nil {
+			return report, err
+		}
+		report.Notes = append(report.Notes, "rolled back a change that was interrupted")
+	}
+	if !request.DryRun {
+		// What a finished change still had in the trash or staging, when it was stopped before tidying up, is
+		// nothing anyone needs any more.
+		for _, leftover := range []string{"trash", "staging"} {
+			if err := removeAll(filepath.Join(useCase.root, MetadataDirectory, leftover)); err != nil {
+				report.Notes = append(report.Notes, err.Error())
+			}
+		}
+	}
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
-		return ChangeReportDto{}, err
+		return report, err
 	}
 	plan := &ChangePlanDomain{}
-	report := ChangeReportDto{DryRun: request.DryRun}
 	changed := false
 	for _, name := range library.Names() {
 		record, _ := library.Skill(name)
@@ -740,6 +765,9 @@ func (useCase *LibraryUseCase) validatedDocument(read func() (skill.DocumentDoma
 }
 
 func (useCase *LibraryUseCase) load(ctx context.Context) (*LibraryDomain, RegistryRecord, error) {
+	if NewChangeJournalDomain(useCase.root).Interrupted() {
+		return nil, RegistryRecord{}, ErrInterruptedChange
+	}
 	record, err := useCase.repository.Load(ctx)
 	if err != nil {
 		return nil, RegistryRecord{}, fmt.Errorf("load registry: %w", err)
@@ -770,7 +798,7 @@ func (useCase *LibraryUseCase) run(ctx context.Context, plan *ChangePlanDomain, 
 	}
 	plan.Add(saveRegistryStep{ctx: ctx, repository: useCase.repository, library: library, previous: previous,
 		hashSkills: hashed.skills, hashPlugins: hashed.plugins})
-	if err := plan.Execute(); err != nil {
+	if err := plan.Execute(NewChangeJournalDomain(useCase.root)); err != nil {
 		report.Changes = nil
 		return report, err
 	}
