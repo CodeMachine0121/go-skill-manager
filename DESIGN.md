@@ -50,7 +50,9 @@
 ├── sdd-skills--review/       # generated: converted from a slash command (held alone)
 └── .skillmgr/                # metadata (dot-prefixed; never treated as a skill)
     ├── registry.json
-    └── cache/<owner>__<repo>/    # GitHub clones used for import & update
+    ├── lock                  # held by the one skillmgr changing the library
+    ├── journal.json          # only while a change is in progress, or after one was interrupted
+    └── cache/<owner>__<repo>/    # clones used for import & update; other hosts get "<host>__" in front, a ref "@<ref>" after
 ```
 
 **Plugin folder**：skill 的腳本常從自己的位置往上找 plugin 的共用檔案（例如 `Path(__file__).parents[3] / "scripts"`），所以 plugin 的結構要原樣保留。
@@ -180,8 +182,9 @@ skillmgr add ~/path/to/skill-repo    # a local path
 搬移完成後詢問要連到哪些 provider；原本所在的 provider 自動保持連結。若原 skill 是透過 provider 的 plugin 系統提供，就不再對該 provider 建連結，避免重複載入。
 
 **搬移的安全性**：
-- 同一個檔案系統用 `rename`（原子操作）；跨檔案系統則「複製 → 比對 hash → 刪除原檔」。
-- 每一步寫入操作日誌，失敗時回滾，不會留下「原檔已刪、連結未建」的狀態。
+- 同一個檔案系統用 `rename`（原子操作）；跨檔案系統則「複製 → 比對 hash → 原檔以一次 `rename` 移到旁邊 → 刪除」，原檔要嘛完整留在原處，要嘛只剩已驗證的複本。
+- 每一步開始前先把「回復所需的現況」寫入操作日誌（`.skillmgr/journal.json`，落盤後才動手），失敗時當場回滾；程序被中斷時日誌留下，之後的變更一律拒絕並提示執行 `skillmgr sync`，由 `sync` 依日誌從最後一步往回回滾。不會留下「原檔已刪、連結未建」的狀態。
+- 同一時間只有一個 skillmgr 能變更 library（`.skillmgr/lock`）；另一個最多等 30 秒，之後回報 library 忙碌中。
 - `skillmgr remove <name> --restore` 可把 owned skill 搬回原位置。
 
 ### 4.2 方式二：從 GitHub 匯入
@@ -246,7 +249,7 @@ sequenceDiagram
 Plugin 作者以 Claude Code 的形式寫一次自動動作（`hooks/hooks.json`），skillmgr 依各 assistant 的方式設定在**使用者層級**，從不碰專案層級設定。
 
 - **何時存在**：某 assistant 只要還連著該 plugin 的任一 skill，就有它的自動動作；最後一個 skill 拿走或從 library 移除時移除。該 assistant 若已用自己的 plugin 機制裝了同名 plugin，則不重複設定。
-- **一律在預覽中確認**：每個「將啟用 / 將變更 / 將關閉 / 將補回 / 將移除殘留 / 不會生效（原因）」都與 skill 的變更列在同一個預覽。
+- **一律列在預覽中**：每個「將啟用 / 將變更 / 將關閉 / 將補回 / 將移除殘留 / 不會生效（原因）」都與 skill 的變更列在同一個預覽（`add`、`remove`、`update` 會詢問；`link` / `unlink` 由開發者指定 assistant 即視為同意，可用 `--dry-run` 先看）。
 - **同步方式**：每次變更都在最後以「library 變更後應有的狀態」對照「各 assistant 設定裡 skillmgr 寫過的部分」重新計算（reconcile），所以 add、link、unlink、remove、update、regroup、sync 自動一致。使用者手動改過的部分在更新時以 plugin 版本取代，預覽會註明。
 - **只動自己的**：Claude Code 與 Codex 以指令開頭的 `CLAUDE_PLUGIN_ROOT='<plugin 資料夾>' ` 辨識；Antigravity 以具名 hook `skillmgr:<plugin 資料夾>` 辨識。registry 的 `plugins.<folder>.automaticActions` 記下每個 assistant 上次寫入的指紋，用來分辨手動修改。
 
@@ -392,13 +395,15 @@ skillmgr unlink --plugin <plugin> --from claude
 skillmgr remove <skill> [--restore]   # unlink everywhere; delete or move back
 skillmgr remove --plugin <plugin> [--yes] [--dry-run]   # every skill, the plugin folder and its automatic actions
 skillmgr update [<skill>]             # refresh GitHub-sourced skills (marketplace skills follow the marketplace)
-skillmgr sync                         # regenerate commands, repair broken links
+skillmgr sync                         # roll back an interrupted change, regenerate local commands, repair broken links
 skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin folders
 ```
 
 **`--plugin`**：以 plugin 名稱（plugin 資料夾名稱，或單獨存放 skill 的 plugin 名稱；一般 repository 也可用卡片上顯示的 `owner/repo`，如 `team/kit`）取代 skill 名稱；同時指定 skill 與 plugin 會被拒絕（`name a skill or a plugin, not both`），不認得的名稱回報 `<name> is not a plugin in the library`，兩個 plugin 同名時列出兩者與來源，請改用其 key。`--restore` 只能用於單一 skill。
 
-**同名衝突**：Hub 已有同名 skill 時，詢問「改名（`--as`）/ 略過 / 覆蓋（僅限 owned 且來源相同）」。
+**同名衝突**：Hub 已有同名 skill 時拒絕該 skill（其餘照常匯入），並提示以 `--as` 換名再匯入。不詢問、不覆蓋：腳本裡結果固定可預期；同一來源的新版本由 `update` 處理。
+
+**`sync`**：先回滾中斷的變更（見 §4 搬移的安全性），清掉回收區與暫存區的殘留，再修復：依 slash command 重建由**本機**資料夾 command 產生的 skill（從 repository 來的由 `update` 依新下載重建，不讀可能已被更新檢查換掉的快取）、忘掉資料夾已不存在的 skill（資料夾存在但讀不到時保留並說明；連同其最後一個 skill 一起消失的 plugin folder 一併刪除）、修復或移除 skillmgr 建立的連結。
 
 ---
 
@@ -406,9 +411,11 @@ skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin
 
 1. **只刪自己建的連結**：`managedLinks` 外的任何檔案不刪、不覆蓋；目標位置已有非託管項目時報錯跳過。
 2. **不搬 repo 與 plugin 裡的檔案**：位於 git repo 或 provider plugin 目錄的 skill 一律用 linked。
-3. **搬移可回滾、可還原**：操作日誌 + `remove --restore`。
-4. **先預覽再寫入**：`add` 預設顯示計畫並確認，`--yes` 跳過。
+3. **搬移可回滾、可還原**：落盤的操作日誌（中斷後由 `sync` 回滾）+ `remove --restore`；同一時間只有一個 skillmgr 變更 library。
+4. **先預覽再寫入**：`add`、`remove`、`regroup` 預設顯示計畫並確認，`--yes` 跳過；`link` / `unlink` 是開發者明確指定 assistant 的單一動作，直接執行，可用 `--dry-run` 先看。
 5. **不執行來源程式碼**：偵測與檢查皆為靜態分析。
+6. **Plugin 名稱不能變成路徑**：plugin folder 名稱必須是單一、非隱藏的名稱，skill 在其中的位置不能往上跳出；否則拒絕，避免 `../` 之類的名稱把檔案寫到 `~/.skills` 外。
+7. **設定檔只改自己的部分**：寫入 assistant 設定時只改寫 `hooks`（或 Antigravity 的具名 hook）那一個成員，其他內容一個位元組都不動；以落盤的暫存檔一次 `rename` 取代，保留權限，唯讀檔照樣拒絕。
 
 ---
 

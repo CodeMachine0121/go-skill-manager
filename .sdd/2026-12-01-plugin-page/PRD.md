@@ -214,7 +214,7 @@ Scenario: A plugin installed by an assistant cannot be updated here
 ## 6. Non-Functional Requirements
 
 - **Performance:** opening the plugin card adds no noticeable delay over opening the screen.
-- **Security:** nothing from a plugin is run; every change is previewed first.
+- **Security:** nothing from a plugin is run; every change can be previewed first. Giving or taking away on the command line (`link` / `unlink --plugin`) names the assistant explicitly and counts as the developer's consent; `--dry-run` shows the plan. (Amended 2026-12-01.)
 - **Compatibility:** macOS and Linux, as the rest of the tool.
 - **Analytics / Tracking:** N/A.
 

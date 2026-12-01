@@ -12,8 +12,11 @@
 ## Moves
 
 - Same filesystem: `os.Rename` (atomic).
-- Different filesystems: copy → verify content hash → delete the source. Never delete before the copy is verified.
-- Every multi-step operation (move, then link back, then save registry) writes a **journal** first and rolls back on failure. The user must never be left with "source deleted, link not created".
+- Different filesystems: copy → verify content hash → set the source aside with one `os.Rename` → delete it. Never delete before the copy is verified, and never delete the source in place: it is either whole where it was, or the verified copy is all that matters.
+- Every multi-step operation (move, then link back, then save registry) runs as a `ChangePlanDomain`: each step writes what it finds to the **journal** (`~/.skills/.skillmgr/journal.json`, synced) before it starts, and a failure undoes the applied steps. If the process dies, the journal stays; every later change refuses to run (`ErrInterruptedChange`) until `skillmgr sync` rolls it back. The user must never be left with "source deleted, link not created".
+- A new step type implements `journal()` with everything needed to put things back *without* knowing whether the step ran (rollback reads the disk and undoes only what the step changed).
+- Only one change runs at a time across processes: every `LibraryUseCase` change holds `LibraryLockDomain` (`~/.skills/.skillmgr/lock`) while it loads, changes and saves.
+- Files other tools own (assistant settings) are replaced through a synced temporary file and one rename, keep their permissions, and only the member skillmgr owns is rewritten.
 - Every write operation supports a plan/preview step (`--dry-run` or a confirmation prompt) and the plan is computed before any change is made.
 
 ## Paths
@@ -21,6 +24,7 @@
 - All paths derive from one injected home directory value. **Never call `os.UserHomeDir()` outside `cmd/skillmgr/main.go`.**
 - Resolve and clean paths before comparing (`filepath.Clean`, `filepath.EvalSymlinks` where the real target matters).
 - Refuse to operate on paths outside the home directory unless the user passed them explicitly (for example `skillmgr add ~/work/repo`).
+- A name that comes from a repository or a plugin (plugin folder, a skill's place in it) is checked to be a plain name inside the library before it becomes a path (`PluginPlacementVo.StaysInLibrary`).
 
 ## Tests and local runs
 

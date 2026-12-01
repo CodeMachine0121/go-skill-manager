@@ -83,7 +83,7 @@ The **import wizard** (`g`) takes a repository address, then lets you choose the
 | `skillmgr unlink <skill> --from <assistants>` | Take it away; it stays in the library. `--plugin <plugin>` takes away every skill of the plugin. |
 | `skillmgr remove <skill>` | Remove from the library and every assistant. `--restore` returns it to the assistant it came from instead of deleting it. `--plugin <plugin>` removes every skill of the plugin, its plugin folder and its automatic actions after one question (`--yes` skips it, `--dry-run` previews). |
 | `skillmgr update [skill]` | Refresh skills imported from repositories. Your own edits are kept unless you pass `--overwrite` (or answer "overwrite" when asked); `--keep` keeps them without asking. Skills from a marketplace follow it: a plugin that moved or was fixed to another version is followed, one no longer listed is kept. |
-| `skillmgr sync` | Rebuild skills made from slash commands whose command changed, and repair connections. |
+| `skillmgr sync` | Roll back a change that was interrupted, rebuild skills made from local slash commands whose command changed, and repair connections. |
 | `skillmgr regroup` | Move skills imported before plugin folders existed into their plugin's folder, with the plugin's shared files. Shows the plan first; your edits are kept. |
 
 Every command that changes something accepts `--dry-run`, and `--assistants claude,codex` (or `all`) on `add` chooses who gets the new skills. `add` previews and asks before applying when you are at a terminal; `--yes` skips the question. In scripts (no terminal) skillmgr never waits for input: choices it cannot make safely fail with a message naming the flag to pass, and nothing is ever deleted without `--yes`.
@@ -132,6 +132,9 @@ Folders must be absolute or start with `~/`.
 - skillmgr only removes or replaces links recorded as its own. Anything else at a place it wants to use is left alone and reported.
 - Files inside a version-controlled project or an installed plugin are never moved or edited.
 - Each change is planned as a list of reversible steps; if one fails, the completed ones are undone in reverse order.
+- Each step is written down on disk before it is made. If skillmgr is stopped half-way (a closed terminal, a crash, a power cut), later changes refuse to run until `skillmgr sync` rolls the interrupted change back.
+- Only one skillmgr changes the library at a time; another waits for it to finish.
+- In an assistant's settings file, only the hooks skillmgr added are rewritten; everything else stays exactly as you wrote it.
 - Content from skills and repositories is only read, never executed.
 - Ctrl-C while skillmgr is asking a question cancels without changing anything.
 

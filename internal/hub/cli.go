@@ -154,7 +154,7 @@ func NewSyncCommand(library *LibraryUseCase) *cobra.Command {
 	var dryRun bool
 	command := &cobra.Command{
 		Use:   "sync",
-		Short: "Rebuild skills made from slash commands and repair connections",
+		Short: "Roll back an interrupted change, rebuild skills made from local slash commands and repair connections",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			report, err := library.Repair(command.Context(), RepairRequest{DryRun: dryRun})

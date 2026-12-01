@@ -158,7 +158,7 @@ flowchart TD
 - **Patterns applied & why:** Command objects with undo (`ChangePlanDomain` steps) because preview and rollback are the PRD's safety requirement; Strategy-by-data (assistant profiles) because assistants are the axis of change; consumer-declared interfaces only at true process boundaries (git, registry file).
 - **Do not hardcode:** assistant directories (always via `CatalogDomain`), the library root, `os.UserHomeDir()` (only `main.go`).
 - **Known debt / deferred:**
-  - No cross-process lock — revisit when two sessions running at once becomes real.
+  - ~~No cross-process lock~~ — done 2026-12-01: `LibraryLockDomain` holds `~/.skills/.skillmgr/lock` for every change, and `ChangeJournalDomain` journals each step on disk so `sync` rolls back an interrupted change.
   - "See the differences" on refresh lists changed files, not line diffs — revisit if asked.
   - Antigravity symlink following is unverified; if a user reports skills missing in Antigravity, implement the manifest connection above.
 

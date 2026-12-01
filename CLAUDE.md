@@ -36,7 +36,7 @@ Read these two first:
 5. **Behaviour lives next to its data.** Domain logic is a method on a `Domain` model; conversions are `source.ToTarget()`.
 6. **Interfaces describe behaviour, never data**, are declared by the consumer, and are named after the capability (`iGitRepositoryProxy`, not `iGitHubProxy`).
 7. **Test business behaviour.** Mock only interfaces, only with `testify/mock`; no hand-written fakes.
-8. **Never execute code from a skill or an imported repository.** Detection is static analysis only. The one exception is `skillmgr relay`, which runs a plugin's automatic action only when an assistant invokes it — what the assistant would do with a natively installed plugin, after the developer confirmed it in the preview — never while managing the library.
+8. **Never execute code from a skill or an imported repository.** Detection is static analysis only. The one exception is `skillmgr relay`, which runs a plugin's automatic action only when an assistant invokes it — what the assistant would do with a natively installed plugin, once the developer gave the plugin to that assistant (confirming a preview, or naming the assistant in `link`) — never while managing the library.
 
 ## Commands
 

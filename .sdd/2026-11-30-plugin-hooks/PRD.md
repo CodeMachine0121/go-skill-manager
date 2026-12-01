@@ -35,7 +35,7 @@ Business rules that apply to every story (in addition to those of the earlier PR
 
 - **Automatic action:** a command a plugin asks an assistant to run on its own at a set moment (for example after a file is saved, or before the assistant replies). Plugin authors describe them once, in Claude Code's form; the library sets each assistant up in that assistant's own form.
 - **Present while given:** a plugin's automatic actions are present in an assistant exactly while at least one of the plugin's library skills is given to that assistant, unless that assistant already runs the plugin through its own plugin installation.
-- **One preview:** every automatic action to turn on, change or turn off is listed in the same preview as the skill changes; one confirmation covers both, and cancelling changes nothing.
+- **One preview:** every automatic action to turn on, change or turn off is listed in the same preview as the skill changes; one confirmation covers both, and cancelling changes nothing. `link` and `unlink` ask nothing: naming the assistant is the developer's consent, and `--dry-run` shows the same list first. (Amended 2026-12-01.)
 - **Only its own:** the library changes only automatic actions it set up itself, and only in each assistant's developer-wide settings.
 - **Read, never run:** the library never runs an automatic action or any plugin file while setting it up.
 

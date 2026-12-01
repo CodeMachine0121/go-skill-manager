@@ -80,7 +80,8 @@ Scenario: Skills not from a plugin keep their current place
 Scenario: Two plugins with a skill of the same name
   Given the library holds "review" from the plugin "tdd"
   When the developer imports the skill "review" from the plugin "sdd-skills"
-  Then the developer is asked for another name for the new skill, as for any skill whose name is taken
+  Then the new skill is refused with a hint to import it under another name, as for any skill whose name is taken
+  # Amended 2026-12-01: a taken name is refused with a hint (--as), never asked about, so scripts get the same result.
 
 Scenario: A renamed skill keeps its place in the plugin
   Given the library holds "review" from the plugin "tdd"
