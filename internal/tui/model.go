@@ -53,6 +53,8 @@ type Model struct {
 	sources  []gitimport.UpdateSourceDto
 	checks   map[string]gitimport.SourceCheckDto
 	checking string
+	// checkRound counts refreshes: a check started before the last refresh is out of date when it ends.
+	checkRound int
 }
 
 // NewModel builds the screen.
@@ -200,7 +202,8 @@ func (model Model) browse(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		model.help = true
 	case "r":
-		model.checks = nil
+		model.checks, model.checking = nil, ""
+		model.checkRound++
 		return model.start("Refreshing…", model.load)
 	case "U":
 		return model.openUpdates()

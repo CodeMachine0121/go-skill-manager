@@ -121,7 +121,7 @@ func TestScreen_PluginCardUpdateWaitsForTheCheck(t *testing.T) {
 		s.press("p", "down", "U")
 		waiting := s.view()
 		s.settle(func() tea.Msg {
-			return sourceCheckedMsg{key: tdd, check: gitimport.SourceCheckDto{Mark: gitimport.MarkUpdateAvailable}}
+			return sourceCheckedMsg{key: tdd, check: gitimport.SourceCheckDto{Mark: gitimport.MarkUpdateAvailable}, round: s.model.(Model).checkRound}
 		})
 
 		assert.Contains(t, waiting, "Checking tdd for updates…")

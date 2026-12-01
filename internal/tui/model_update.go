@@ -303,17 +303,21 @@ func (model Model) checkNext() (Model, tea.Cmd) {
 
 // checkSource checks one update source in the background; a check that fails marks it unreachable.
 func (model Model) checkSource(key string) tea.Cmd {
+	round := model.checkRound
 	return func() tea.Msg {
 		check, err := model.dependencies.GitImport.CheckSource(model.ctx, key)
 		if err != nil {
 			check = gitimport.SourceCheckDto{Mark: gitimport.MarkUnreachable, Reason: err.Error()}
 		}
-		return sourceCheckedMsg{key: key, check: check}
+		return sourceCheckedMsg{key: key, check: check, round: round}
 	}
 }
 
 // receiveCheck records one source's update check and moves on to the next.
 func (model Model) receiveCheck(message sourceCheckedMsg) (tea.Model, tea.Cmd) {
+	if message.round != model.checkRound {
+		return model, nil
+	}
 	if model.checking == message.key {
 		model.checking = ""
 	}

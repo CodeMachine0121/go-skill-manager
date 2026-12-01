@@ -130,6 +130,8 @@ type sourcesMsg struct {
 type sourceCheckedMsg struct {
 	key   string
 	check gitimport.SourceCheckDto
+	// round is the round of checks it belongs to; a refresh starts a new round.
+	round int
 }
 
 // updatePreviewMsg carries what updating the ticked sources would do.

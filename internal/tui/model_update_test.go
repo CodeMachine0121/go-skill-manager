@@ -366,3 +366,19 @@ func TestScreen_UpdateSourcesNeedTheImportFeature(t *testing.T) {
 
 	assert.Nil(t, command)
 }
+
+func TestScreen_RefreshDropsACheckThatStartedBeforeIt(t *testing.T) {
+	model := tea.Model(NewModel(context.Background(), Dependencies{}))
+	source := gitimport.UpdateSourceDto{Key: "k", Name: "sdd-skills", From: "CodeMachine0121/SDD-Skill", Skills: []string{"prd"}}
+	model, _ = model.Update(sourcesMsg{sources: []gitimport.UpdateSourceDto{source}})
+	started := model.(Model)
+	started.checking = "k"
+	model = started
+
+	model, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	model, _ = model.Update(sourceCheckedMsg{key: "k", check: gitimport.SourceCheckDto{Mark: gitimport.MarkUpToDate}, round: started.checkRound})
+	_, checkAgain := model.(Model).checkNext()
+
+	assert.NotContains(t, model.(Model).checks, "k", "a check that started before the refresh does not count")
+	assert.NotNil(t, checkAgain, "the source is checked again")
+}
