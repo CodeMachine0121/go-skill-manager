@@ -45,5 +45,9 @@ func TestLibraryUseCase_ConcurrentChangesKeepEveryRecord(t *testing.T) {
 	assert.Len(t, record.Connections, len(names))
 	entries, err := os.ReadDir(filepath.Join(library, hub.MetadataDirectory))
 	require.NoError(t, err)
-	assert.Len(t, entries, 1)
+	files := []string{}
+	for _, entry := range entries {
+		files = append(files, entry.Name())
+	}
+	assert.ElementsMatch(t, []string{"registry.json", "lock"}, files, "no temporary registry is left behind")
 }

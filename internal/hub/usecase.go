@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
@@ -20,21 +19,25 @@ type LibraryUseCase struct {
 	root       string
 	// automaticActions keeps every assistant's automatic actions in line with the library.
 	automaticActions AutomaticActionPlanDomain
-	// changing serialises changes, so two changes never load the same registry and overwrite each other's save.
-	changing *sync.Mutex
+	// lock lets one change at a time, in this skillmgr or another, load the registry, change it and save it, so no
+	// change overwrites another's save.
+	lock LibraryLockDomain
 }
 
 // NewLibraryUseCase builds the library rooted at root; forms are the assistants whose automatic actions it keeps.
 func NewLibraryUseCase(repository iRegistryRepository, catalog provider.CatalogDomain, root string, forms ...iAutomaticActionForm) *LibraryUseCase {
 	return &LibraryUseCase{repository: repository, catalog: catalog, root: root, automaticActions: NewAutomaticActionPlanDomain(forms),
-		changing: new(sync.Mutex)}
+		lock: NewLibraryLockDomain(root)}
 }
 
 // Admit takes skills into the library and connects them. Skills that break a rule are rejected and reported in
 // the returned error; the others are still taken in, all together or not at all.
 func (useCase *LibraryUseCase) Admit(ctx context.Context, request AdmitRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -71,8 +74,11 @@ func (useCase *LibraryUseCase) Admit(ctx context.Context, request AdmitRequest) 
 
 // Connect gives a library skill to assistants.
 func (useCase *LibraryUseCase) Connect(ctx context.Context, request ConnectionRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -92,8 +98,11 @@ func (useCase *LibraryUseCase) Connect(ctx context.Context, request ConnectionRe
 // ConnectSkills gives a set of library skills to assistants in one change. A skill an assistant already has from
 // the library is left as it is and not reported; an empty report means there was nothing to give.
 func (useCase *LibraryUseCase) ConnectSkills(ctx context.Context, request SkillsConnectionRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -116,8 +125,11 @@ func (useCase *LibraryUseCase) ConnectSkills(ctx context.Context, request Skills
 
 // Disconnect takes a library skill away from assistants; the skill stays in the library.
 func (useCase *LibraryUseCase) Disconnect(ctx context.Context, request DisconnectionRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -138,8 +150,11 @@ func (useCase *LibraryUseCase) Disconnect(ctx context.Context, request Disconnec
 // library. A skill an assistant does not have from the library is not reported; an empty report means there was
 // nothing to take away.
 func (useCase *LibraryUseCase) DisconnectSkills(ctx context.Context, request SkillsDisconnectionRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -162,8 +177,11 @@ func (useCase *LibraryUseCase) DisconnectSkills(ctx context.Context, request Ski
 
 // Remove takes a skill out of the library: every connection goes, and the skill is deleted or returned to where it came from.
 func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -192,8 +210,11 @@ func (useCase *LibraryUseCase) Remove(ctx context.Context, request RemovalReques
 // deleted (a linked skill only leaves the library), and a plugin folder goes with its last skill. Deleting an
 // owned skill needs the batch to be confirmed.
 func (useCase *LibraryUseCase) RemoveSkills(ctx context.Context, request SkillsRemovalRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -216,8 +237,11 @@ func (useCase *LibraryUseCase) RemoveSkills(ctx context.Context, request SkillsR
 
 // Replace swaps an owned skill's content for a newer version, keeping its connections.
 func (useCase *LibraryUseCase) Replace(ctx context.Context, request ReplacementRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -246,8 +270,11 @@ func (useCase *LibraryUseCase) Replace(ctx context.Context, request ReplacementR
 
 // Rebuild regenerates one generated skill from its slash command and records the commit it now comes from.
 func (useCase *LibraryUseCase) Rebuild(ctx context.Context, request RebuildRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -275,8 +302,11 @@ func (useCase *LibraryUseCase) Rebuild(ctx context.Context, request RebuildReque
 // Repair rebuilds generated skills whose slash command changed, forgets skills whose folder is gone, and fixes
 // the connections skillmgr created.
 func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -347,8 +377,11 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 // ReplaceShared replaces a plugin folder's shared files with those of a newer version of the plugin, keeping the
 // folder's skills where they are.
 func (useCase *LibraryUseCase) ReplaceShared(ctx context.Context, request SharedReplacementRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -374,8 +407,11 @@ func (useCase *LibraryUseCase) ReplaceShared(ctx context.Context, request Shared
 // Regroup moves an owned skill held alone into its plugin folder, with the plugin's shared files, and points every
 // connection to it there. Its content is moved, not copied again, so the developer's edits stay.
 func (useCase *LibraryUseCase) Regroup(ctx context.Context, request RegroupRequest) (ChangeReportDto, error) {
-	useCase.changing.Lock()
-	defer useCase.changing.Unlock()
+	release, err := useCase.lock.Acquire(ctx)
+	if err != nil {
+		return ChangeReportDto{}, err
+	}
+	defer release()
 	library, previous, err := useCase.load(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err

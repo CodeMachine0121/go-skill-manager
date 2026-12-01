@@ -154,7 +154,9 @@ func TestLibraryUseCase_AdmitDocumentRules(t *testing.T) {
 			if testCase.expectedError != nil {
 				assert.ErrorIs(t, err, testCase.expectedError)
 				entries, _ := os.ReadDir(env.library)
-				assert.Empty(t, entries)
+				for _, entry := range entries {
+					assert.Equal(t, MetadataDirectory, entry.Name(), "nothing but skillmgr's own folder is in the library")
+				}
 				env.registry.AssertNotCalled(t, "Save", mock.Anything, mock.Anything)
 				return
 			}

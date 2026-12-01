@@ -3,6 +3,7 @@ package gitimport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -336,7 +337,7 @@ func TestGitImportUseCase_RefreshOfAnUnrecognisedRepositoryAddress(t *testing.T)
 	_, err := env.hub.Admit(context.Background(), hub.AdmitRequest{Skills: []hub.AdmissionVo{{Name: "odd", Source: source, Placement: hub.PlacementCopy,
 		Origin: hub.OriginVo{Type: hub.OriginRepository, Repository: "/srv/odd repo", Commit: commitOne}}}})
 	require.NoError(t, err)
-	env.git.On("Clone", mock.Anything, "/srv/odd repo", "", filepath.Join(env.cache, "repository__odd repo.download")).Run(func(args mock.Arguments) {
+	env.git.On("Clone", mock.Anything, "/srv/odd repo", "", filepath.Join(env.cache, fmt.Sprintf("repository__odd repo.download-%d", os.Getpid()))).Run(func(args mock.Arguments) {
 		writeTree(t, args.String(3), map[string]string{"README.md": "x"})
 	}).Return(commitOne, nil).Once()
 
@@ -363,8 +364,9 @@ func TestGitImportUseCase_RefreshErrors(t *testing.T) {
 
 func TestGitImportUseCase_ClearingALeftoverDownloadFails(t *testing.T) {
 	env := newEnvironment(t)
-	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills.download/locked/file": "x"})
-	locked := filepath.Join(env.cache, "vercel-labs__agent-skills.download", "locked")
+	leftover := fmt.Sprintf("vercel-labs__agent-skills.download-%d", os.Getpid())
+	writeTree(t, env.cache, map[string]string{leftover + "/locked/file": "x"})
+	locked := filepath.Join(env.cache, leftover, "locked")
 	require.NoError(t, os.Chmod(locked, 0o555))
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 
@@ -516,7 +518,8 @@ func TestGitImportUseCase_AFailedDownloadKeepsThePreviousOne(t *testing.T) {
 
 	assert.ErrorIs(t, fetchErr, ErrRepositoryUnreachable)
 	assert.True(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills/commands/review.md")))
-	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills.download")))
+	downloads, _ := filepath.Glob(filepath.Join(env.cache, "vercel-labs__agent-skills.download*"))
+	assert.Empty(t, downloads)
 }
 
 func TestGitImportUseCase_RefreshOfAGeneratedSkillThatCannotBeRebuilt(t *testing.T) {
@@ -541,14 +544,20 @@ func TestGitImportUseCase_APreviousDownloadThatCannotBeDeletedDoesNotBlockTheNew
 	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills/locked/file": "x"})
 	locked := filepath.Join(env.cache, "vercel-labs__agent-skills", "locked")
 	require.NoError(t, os.Chmod(locked, 0o555))
-	t.Cleanup(func() { _ = os.Chmod(filepath.Join(env.cache, "vercel-labs__agent-skills.previous", "locked"), 0o755) })
+	t.Cleanup(func() {
+		previous, _ := filepath.Glob(filepath.Join(env.cache, "vercel-labs__agent-skills.previous-*", "locked"))
+		for _, folder := range previous {
+			_ = os.Chmod(folder, 0o755)
+		}
+	})
 	env.serves(t, "", commitOne, collection())
 
 	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
 
 	require.NoError(t, err)
 	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills", "locked")), "the new download replaced the previous one")
-	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills.download")))
+	downloads, _ := filepath.Glob(filepath.Join(env.cache, "vercel-labs__agent-skills.download*"))
+	assert.Empty(t, downloads)
 }
 
 func TestGitImportUseCase_APreviousDownloadThatCannotBeSetAsideIsKept(t *testing.T) {

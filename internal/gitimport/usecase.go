@@ -350,7 +350,8 @@ func (useCase *GitImportUseCase) refreshGenerated(ctx context.Context, librarySk
 // clone downloads into a fresh folder and only then replaces the previous download, so a failed download never
 // destroys the copy that skills made from slash commands are rebuilt from.
 func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory string) (string, error) {
-	download := directory + ".download"
+	// Two skillmgr may download the same repository at once; each works in folders of its own until the rename.
+	download := fmt.Sprintf("%s.download-%d", directory, os.Getpid())
 	if err := os.RemoveAll(download); err != nil {
 		return "", fmt.Errorf("clear %s: %w", download, err)
 	}
@@ -361,7 +362,7 @@ func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory 
 	}
 	// The previous download is set aside, not deleted, until the new one is in place, so a failure in between
 	// leaves the previous one where it was.
-	previous := directory + ".previous"
+	previous := fmt.Sprintf("%s.previous-%d", directory, os.Getpid())
 	if err := os.RemoveAll(previous); err != nil {
 		_ = os.RemoveAll(download)
 		return "", fmt.Errorf("clear %s: %w", previous, err)
