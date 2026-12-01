@@ -54,12 +54,26 @@ func (repository *RegistryRepository) Save(_ context.Context, record hub.Registr
 		return fmt.Errorf("create %s: %w", directory, err)
 	}
 	temporary := fmt.Sprintf("%s.%d-%d.tmp", repository.path, os.Getpid(), time.Now().UnixNano())
-	if err := os.WriteFile(temporary, append(content, '\n'), 0o644); err != nil {
+	file, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
 		return fmt.Errorf("create temporary registry %s: %w", temporary, err)
+	}
+	// The content reaches the disk before the rename, so a power cut leaves the old registry or the new one, never an
+	// empty file.
+	_, writeErr := file.Write(append(content, '\n'))
+	syncErr := file.Sync()
+	if err := errors.Join(writeErr, syncErr, file.Close()); err != nil {
+		_ = os.Remove(temporary)
+		return fmt.Errorf("write temporary registry %s: %w", temporary, err)
 	}
 	if err := os.Rename(temporary, repository.path); err != nil {
 		_ = os.Remove(temporary)
 		return fmt.Errorf("replace %s: %w", repository.path, err)
+	}
+	// Syncing the folder records the rename itself; where a filesystem cannot, the rename still stands.
+	if folder, err := os.Open(directory); err == nil {
+		_ = folder.Sync()
+		_ = folder.Close()
 	}
 	return nil
 }
