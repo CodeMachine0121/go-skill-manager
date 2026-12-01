@@ -22,6 +22,14 @@ type RegistryRecord struct {
 type PluginRecord struct {
 	// Source identifies where the folder's skills came from; another source may not use the folder.
 	Source string `json:"source"`
+	// Commit is set when the folder is a clone of the plugin's repository, kept whole with its history: the commit
+	// the library checked out. A folder without one holds a copy of the plugin made by an earlier version.
+	Commit string `json:"commit,omitempty"`
+	// Root is the plugin's own folder inside the clone, as a slash path; empty when the plugin is the whole clone.
+	Root string `json:"root,omitempty"`
+	// Offered are every skill folder the plugin offered at Commit, as slash paths inside the clone, so a skill the
+	// repository adds later can be told apart from one the developer did not choose.
+	Offered []string `json:"offered,omitempty"`
 	// ContentHash fingerprints the folder's shared files as the library last wrote them.
 	ContentHash string `json:"contentHash,omitempty"`
 	// AutomaticActions fingerprints, per assistant, the plugin's automatic actions as the library last wrote them.

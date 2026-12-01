@@ -93,7 +93,7 @@ func (form AntigravityAutomaticActionForm) Apply(settings []byte, plugin PluginL
 			continue
 		}
 		handler := antigravityHandlerVo{Type: "command", Timeout: action.Timeout,
-			Command: action.RelayedCommand(form.executable, Antigravity, plugin.Path)}
+			Command: action.RelayedCommand(form.executable, Antigravity, plugin.PluginRoot())}
 		if moment != "PreToolUse" && moment != "PostToolUse" {
 			flat[moment] = append(flat[moment], handler)
 			continue

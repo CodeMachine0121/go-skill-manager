@@ -69,10 +69,21 @@ func (action AutomaticActionVo) ToolNames() []string {
 	return names
 }
 
-// PluginLocationVo is a plugin folder of the library: the plugin's name and the folder's absolute path.
+// PluginLocationVo is a plugin folder of the library: the plugin's name and the folder's absolute path, which
+// identifies what skillmgr wrote for it. Root is where the plugin itself sits when the folder is a clone of a
+// repository that holds the plugin in a folder of its own; empty means the folder is the plugin.
 type PluginLocationVo struct {
 	Name string
 	Path string
+	Root string
+}
+
+// PluginRoot is the plugin's own folder: what CLAUDE_PLUGIN_ROOT stands for in its automatic actions.
+func (plugin PluginLocationVo) PluginRoot() string {
+	if plugin.Root != "" {
+		return plugin.Root
+	}
+	return plugin.Path
 }
 
 // NotRunnableVo is an automatic action an assistant cannot run, and why.

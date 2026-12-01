@@ -66,7 +66,7 @@ func (form ClaudeAutomaticActionForm) Apply(settings []byte, plugin PluginLocati
 	desired := writtenEntriesVo{}
 	for _, action := range actions {
 		desired = append(desired, writtenEntryVo{Moment: action.Moment, Matcher: action.Tools,
-			Command: pluginRootMark(plugin.Path) + action.ExpandedCommand(plugin.Path), Timeout: action.Timeout})
+			Command: pluginRootMark(plugin.PluginRoot()) + action.ExpandedCommand(plugin.PluginRoot()), Timeout: action.Timeout})
 	}
 	return table.Replace(plugin.Path, desired), nil
 }

@@ -183,22 +183,33 @@ func TestPluginTreeDomain_SharedChangesFrom(t *testing.T) {
 		name     string
 		library  map[string]string
 		upstream map[string]string
-		expected SharedChangesVo
+		// upstreamSkills are the upstream's skill folders kept apart from its shared files.
+		upstreamSkills []string
+		expected       SharedChangesVo
 	}{
-		{name: "nothing new upstream", upstream: map[string]string{"skills/prd/SKILL.md": skillDocument},
-			expected: SharedChangesVo{UpstreamSkillFolders: []string{"skills/clarify", "skills/prd"}, UpToDate: true, Changed: []string{}}},
+		{name: "nothing new upstream but a skill kept apart", upstream: map[string]string{"skills/prd/SKILL.md": skillDocument},
+			upstreamSkills: []string{"skills/clarify", "skills/prd"}, expected: SharedChangesVo{UpToDate: true, Changed: []string{}}},
+		{name: "a skill not kept apart is a shared file", upstream: map[string]string{"skills/prd/SKILL.md": skillDocument},
+			expected: SharedChangesVo{Changed: []string{"skills/prd/SKILL.md"}}},
 		{name: "upstream changed a shared file", upstream: map[string]string{"scripts/jev_client.py": "v2"},
-			expected: SharedChangesVo{UpstreamSkillFolders: []string{"skills/clarify"}, Changed: []string{"scripts/jev_client.py"}}},
+			expected: SharedChangesVo{Changed: []string{"scripts/jev_client.py"}}},
 		{name: "upstream added a shared file", upstream: map[string]string{"scripts/new.py": "x"},
-			expected: SharedChangesVo{UpstreamSkillFolders: []string{"skills/clarify"}, Changed: []string{"scripts/new.py"}}},
+			expected: SharedChangesVo{Changed: []string{"scripts/new.py"}}},
 		{name: "the developer edited a shared file", library: map[string]string{"scripts/jev_client.py": "mine"}, upstream: map[string]string{"scripts/jev_client.py": "v2"},
-			expected: SharedChangesVo{UpstreamSkillFolders: []string{"skills/clarify"}, Edited: true, Changed: []string{"scripts/jev_client.py"}}},
+			expected: SharedChangesVo{Edited: true, Changed: []string{"scripts/jev_client.py"}}},
+		{name: "version control is no shared file", upstream: map[string]string{".git/HEAD": "ref: refs/heads/main"},
+			expected: SharedChangesVo{UpToDate: true, Changed: []string{}}},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			mine := plugin(t, testCase.library)
+			upstreamSkills := testCase.upstreamSkills
+			if upstreamSkills == nil {
+				upstreamSkills = []string{"skills/clarify"}
+			}
 
-			changes, err := NewPluginTreeDomain(mine, []string{"skills/clarify"}).SharedChangesFrom(plugin(t, testCase.upstream), recorded)
+			changes, err := NewPluginTreeDomain(mine, []string{"skills/clarify"}).
+				SharedChangesFrom(NewPluginTreeDomain(plugin(t, testCase.upstream), upstreamSkills), recorded)
 
 			require.NoError(t, err)
 			assert.Equal(t, testCase.expected, changes)
@@ -215,9 +226,10 @@ func TestPluginTreeDomain_SharedChangesFrom(t *testing.T) {
 		}
 		tree := NewPluginTreeDomain(library, []string{"skills/clarify"})
 
-		_, goneErr := tree.SharedChangesFrom(filepath.Join(t.TempDir(), "gone"), recorded)
-		_, upstreamErr := tree.SharedChangesFrom(unreadable(t), recorded)
-		_, libraryErr := NewPluginTreeDomain(unreadable(t), []string{"skills/clarify"}).SharedChangesFrom(library, recorded)
+		upstream := func(root string) PluginTreeDomain { return NewPluginTreeDomain(root, []string{"skills/clarify"}) }
+		_, goneErr := tree.SharedChangesFrom(upstream(filepath.Join(t.TempDir(), "gone")), recorded)
+		_, upstreamErr := tree.SharedChangesFrom(upstream(unreadable(t)), recorded)
+		_, libraryErr := NewPluginTreeDomain(unreadable(t), []string{"skills/clarify"}).SharedChangesFrom(upstream(library), recorded)
 
 		assert.Error(t, goneErr)
 		assert.Error(t, upstreamErr)

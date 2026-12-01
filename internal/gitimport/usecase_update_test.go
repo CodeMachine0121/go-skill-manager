@@ -155,14 +155,22 @@ func TestGitImportUseCase_CheckSource(t *testing.T) {
 			expectedMark: MarkUpToDate,
 		},
 		{
-			name: "a new commit that changes neither the skill nor the plugin's shared files",
+			name: "a new commit that changes no file",
+			arrange: func(t *testing.T, env environment) {
+				env.serves(t, "", commitOne, marketplaceFile(tddEntry+","+reviewEntry))
+				env.servesAt(t, tddURL, "", commitTwo, tddRepository("Red green"))
+			},
+			expectedMark: MarkUpToDate,
+		},
+		{
+			name: "the plugin added a skill",
 			arrange: func(t *testing.T, env environment) {
 				env.serves(t, "", commitOne, marketplaceFile(tddEntry+","+reviewEntry))
 				files := tddRepository("Red green")
-				files["skills/not-imported/SKILL.md"] = skillFile("not-imported", "Changed")
+				files["skills/new-one/SKILL.md"] = skillFile("new-one", "New")
 				env.servesAt(t, tddURL, "", commitTwo, files)
 			},
-			expectedMark: MarkUpToDate,
+			expectedMark: MarkUpdateAvailable,
 		},
 		{
 			name: "the repository cannot be reached",

@@ -2,7 +2,9 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"testing"
 
@@ -306,49 +308,241 @@ func TestLibraryUseCase_TheLastSkillLeavingDoesNotLeaveItsPluginFolderBehind(t *
 	}
 }
 
-func TestLibraryUseCase_ReplaceShared(t *testing.T) {
-	env := newEnvironment(t, RegistryRecord{})
-	root := sddPlugin(t, env)
-	_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{sddAdmission(root, "clarify", provider.Claude)}})
-	require.NoError(t, err)
-	before := env.saved.Plugins["sdd-skills"].ContentHash
-	upstream := env.path("download", "sdd-v2")
-	writeTree(t, upstream, map[string]string{
-		"scripts/jev_client.py":   "client v2",
-		"scripts/run.sh":          "echo",
-		"skills/clarify/SKILL.md": "upstream clarify must not be copied by a shared update",
-	})
-	require.NoError(t, os.Chmod(filepath.Join(upstream, "scripts/run.sh"), 0o755))
-	folder := filepath.Join(env.library, "sdd-skills")
-	env = env.reloaded(t)
-
-	preview, err := env.useCase.ReplaceShared(context.Background(), SharedReplacementRequest{
-		Folder: "sdd-skills", Root: upstream, SkillFolders: []string{"skills/clarify"}, DryRun: true})
-	require.NoError(t, err)
-	assert.Equal(t, "client v1", readFile(t, filepath.Join(folder, "scripts/jev_client.py")))
-	assert.Equal(t, []string{"update the shared files of sdd-skills from " + upstream}, preview.Changes)
-
-	_, err = env.useCase.ReplaceShared(context.Background(), SharedReplacementRequest{
-		Folder: "sdd-skills", Root: upstream, SkillFolders: []string{"skills/clarify"}})
-
-	require.NoError(t, err)
-	assert.Equal(t, "client v2", readFile(t, filepath.Join(folder, "scripts/jev_client.py")))
-	info, err := os.Stat(filepath.Join(folder, "scripts/run.sh"))
-	require.NoError(t, err)
-	assert.NotZero(t, info.Mode().Perm()&0o100, "the file that became runnable is runnable")
-	assert.False(t, exists(filepath.Join(folder, "README.md")), "a shared file gone upstream goes")
-	assert.Equal(t, skillDocumentNamed("clarify"), readFile(t, filepath.Join(folder, "skills/clarify/SKILL.md")))
-	assert.Equal(t, filepath.Join(folder, "skills/clarify"), linkTarget(t, env.path(".claude/skills/clarify")))
-	assert.NotEqual(t, before, env.saved.Plugins["sdd-skills"].ContentHash)
-	assert.False(t, exists(filepath.Join(env.library, MetadataDirectory, "staging", "sdd-skills")))
+// sddClone writes a clone of the SDD repository: the plugin at pluginRoot inside it, its history folder, and the
+// given files on top.
+func sddClone(t *testing.T, env environment, name, pluginRoot, version string, files map[string]string) string {
+	t.Helper()
+	root := env.path("download", name)
+	plugin := filepath.Join(root, filepath.FromSlash(pluginRoot))
+	base := map[string]string{"scripts/jev_client.py": "client " + version}
+	for _, skill := range []string{"clarify", "prd", "contract"} {
+		base["skills/"+skill+"/SKILL.md"] = skillDocumentNamed(skill) + version + "\n"
+	}
+	writeTree(t, plugin, base)
+	writeTree(t, root, map[string]string{".git/HEAD": "ref: " + version, ".git/config": "[remote \"origin\"]"})
+	writeTree(t, root, files)
+	return root
 }
 
-func TestLibraryUseCase_ReplaceSharedOfAnUnknownFolder(t *testing.T) {
+// cloneAdmission takes skill name in from the SDD clone at root, at commit, with the plugin at pluginRoot in it.
+func cloneAdmission(root, pluginRoot, commit, name string, assistants ...provider.Assistant) AdmissionVo {
+	place := path.Join(pluginRoot, "skills", name)
+	offered := []string{}
+	for _, skill := range []string{"clarify", "prd", "contract"} {
+		offered = append(offered, path.Join(pluginRoot, "skills", skill))
+	}
+	return AdmissionVo{
+		Name: name, Source: filepath.Join(root, filepath.FromSlash(place)), Placement: PlacementCopy, Assistants: assistants,
+		Origin: OriginVo{Type: OriginRepository, Repository: "sdd", Subpath: place, Commit: commit, BundlePath: pluginRoot},
+		Plugin: &PluginPlacementVo{Folder: "sdd-skills", Source: sddSource, Root: root, Place: place, DisplayRoot: root,
+			Clone: true, Commit: commit, PluginRoot: pluginRoot, Offered: offered},
+	}
+}
+
+func TestLibraryUseCase_AdmitKeepsAPluginsCloneWhole(t *testing.T) {
 	env := newEnvironment(t, RegistryRecord{})
+	root := sddClone(t, env, "sdd-c1", "", "c1", nil)
+	folder := filepath.Join(env.library, "sdd-skills")
 
-	_, err := env.useCase.ReplaceShared(context.Background(), SharedReplacementRequest{Folder: "nothing"})
+	_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{
+		cloneAdmission(root, "", "c1", "clarify", provider.Claude), cloneAdmission(root, "", "c1", "prd", provider.Claude),
+	}})
 
-	assert.ErrorIs(t, err, ErrNotPluginFolder)
+	require.NoError(t, err)
+	assert.Equal(t, "ref: c1", readFile(t, filepath.Join(folder, ".git/HEAD")), "the clone keeps its history")
+	assert.True(t, exists(filepath.Join(folder, "skills/contract/SKILL.md")), "a skill not chosen stays in the clone")
+	assert.Equal(t, filepath.Join(folder, "skills/clarify"), linkTarget(t, env.path(".claude/skills/clarify")))
+	assert.Equal(t, PluginRecord{Source: sddSource, Commit: "c1", Offered: []string{"skills/clarify", "skills/prd", "skills/contract"},
+		ContentHash: env.saved.Plugins["sdd-skills"].ContentHash}, env.saved.Plugins["sdd-skills"])
+	assert.Equal(t, "skills/prd", env.saved.Skills["prd"].Place)
+
+	env = env.reloaded(t)
+	_, err = env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{cloneAdmission(root, "", "c1", "contract")}})
+
+	require.NoError(t, err, "a skill the clone already holds is taken in where it is")
+	assert.Equal(t, "sdd-skills", env.saved.Skills["contract"].Plugin)
+	assert.NotEmpty(t, env.saved.Skills["contract"].Origin.ContentHash)
+}
+
+func TestLibraryUseCase_AdmitFromACloneIntoAFolderAnEarlierVersionCopied(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{sddAdmission(sddPlugin(t, env), "clarify")}})
+	require.NoError(t, err)
+	root := sddClone(t, env.reloaded(t), "nested", "plugins/sdd", "c2", nil)
+	env = env.reloaded(t)
+
+	_, err = env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{cloneAdmission(root, "plugins/sdd", "c2", "prd")}})
+
+	require.NoError(t, err)
+	folder := filepath.Join(env.library, "sdd-skills")
+	assert.Equal(t, skillDocumentNamed("prd")+"c2\n", readFile(t, filepath.Join(folder, "skills/prd/SKILL.md")),
+		"the folder holds the plugin itself, so the skill goes where the plugin has it")
+	assert.Equal(t, "skills/prd", env.saved.Skills["prd"].Place)
+	assert.False(t, exists(filepath.Join(folder, ".git")))
+}
+
+func TestLibraryUseCase_AdmitASkillThatIsAWholeClone(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	root := env.path("download", "solo")
+	writeTree(t, root, map[string]string{"SKILL.md": skillDocumentNamed("solo"), ".git/HEAD": "ref: c1"})
+
+	_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{{
+		Name: "solo", Source: root, Placement: PlacementCopy, Origin: OriginVo{Type: OriginRepository, Repository: "solo", Commit: "c1"},
+		Plugin: &PluginPlacementVo{Folder: "solo", Source: "solo", Root: root, Place: ".", Clone: true, Commit: "c1"},
+	}}})
+
+	require.NoError(t, err)
+	assert.Equal(t, "ref: c1", readFile(t, filepath.Join(env.library, "solo/.git/HEAD")))
+	assert.Empty(t, env.saved.Plugins)
+}
+
+func TestLibraryUseCase_ReplacePluginFolder(t *testing.T) {
+	// newCloned keeps clarify (given to Claude Code and Codex) and prd (edited by the developer) from the clone at c1.
+	newCloned := func(t *testing.T) (environment, string) {
+		t.Helper()
+		env := newEnvironment(t, RegistryRecord{})
+		root := sddClone(t, env, "sdd-c1", "", "c1", nil)
+		_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{
+			cloneAdmission(root, "", "c1", "clarify", provider.Claude, provider.Codex), cloneAdmission(root, "", "c1", "prd", provider.Claude),
+		}})
+		require.NoError(t, err)
+		folder := filepath.Join(env.library, "sdd-skills")
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "skills/prd/SKILL.md"), []byte(skillDocumentNamed("prd")+"mine\n"), 0o644))
+		return env.reloaded(t), folder
+	}
+	taking := func(upstream string, added ...PluginFolderSkillVo) PluginFolderReplacementRequest {
+		return PluginFolderReplacementRequest{Folder: "sdd-skills", Clone: upstream, Commit: "c2",
+			Offered: []string{"skills/clarify", "skills/prd", "skills/contract", "skills/visionize"},
+			Skills: []PluginFolderSkillVo{
+				{Name: "clarify", Place: "skills/clarify", Origin: OriginVo{Type: OriginRepository, Repository: "sdd", Subpath: "skills/clarify", Commit: "c2"}},
+				{Name: "prd", Place: "skills/prd", Keep: true},
+			},
+			New: added}
+	}
+	visionize := PluginFolderSkillVo{Name: "visionize", Place: "skills/visionize",
+		Origin: OriginVo{Type: OriginRepository, Repository: "sdd", Subpath: "skills/visionize", Commit: "c2"}}
+
+	t.Run("puts the newer clone in place and keeps what the library keeps", func(t *testing.T) {
+		env, folder := newCloned(t)
+		upstream := sddClone(t, env, "sdd-c2", "", "c2", map[string]string{"scripts/new.py": "new"})
+		before := env.saved.Plugins["sdd-skills"].ContentHash
+
+		preview, err := env.useCase.ReplacePluginFolder(context.Background(), PluginFolderReplacementRequest{
+			Folder: "sdd-skills", Clone: upstream, Commit: "c2", Skills: taking(upstream).Skills, DryRun: true})
+		require.NoError(t, err)
+		assert.Contains(t, preview.Changes, "put a newer clone of sdd-skills in "+folder)
+		assert.Equal(t, "client c1", readFile(t, filepath.Join(folder, "scripts/jev_client.py")), "a preview changes nothing")
+
+		_, err = env.useCase.ReplacePluginFolder(context.Background(), taking(upstream))
+
+		require.NoError(t, err)
+		assert.Equal(t, "ref: c2", readFile(t, filepath.Join(folder, ".git/HEAD")))
+		assert.Equal(t, "client c2", readFile(t, filepath.Join(folder, "scripts/jev_client.py")))
+		assert.Equal(t, "new", readFile(t, filepath.Join(folder, "scripts/new.py")))
+		assert.Equal(t, skillDocumentNamed("clarify")+"c2\n", readFile(t, filepath.Join(folder, "skills/clarify/SKILL.md")))
+		assert.Equal(t, skillDocumentNamed("prd")+"mine\n", readFile(t, filepath.Join(folder, "skills/prd/SKILL.md")), "the developer's version stays")
+		assert.Equal(t, filepath.Join(folder, "skills/clarify"), linkTarget(t, env.path(".claude/skills/clarify")))
+		record := env.saved.Plugins["sdd-skills"]
+		assert.Equal(t, "c2", record.Commit)
+		assert.Equal(t, []string{"skills/clarify", "skills/prd", "skills/contract", "skills/visionize"}, record.Offered)
+		assert.NotEqual(t, before, record.ContentHash)
+		assert.Equal(t, "c2", env.saved.Skills["clarify"].Origin.Commit)
+		assert.Equal(t, "c1", env.saved.Skills["prd"].Origin.Commit)
+		assert.False(t, exists(filepath.Join(env.library, MetadataDirectory, "staging", "sdd-skills")))
+		entries, _ := os.ReadDir(filepath.Join(env.library, MetadataDirectory, "trash"))
+		assert.Empty(t, entries, "the old folder goes once the change is done")
+	})
+	t.Run("takes in the skills the plugin added and gives them where the plugin is", func(t *testing.T) {
+		env, folder := newCloned(t)
+		upstream := sddClone(t, env, "sdd-c2", "", "c2", map[string]string{"skills/visionize/SKILL.md": "---\ndescription: Visualize\n---\n"})
+
+		report, err := env.useCase.ReplacePluginFolder(context.Background(), taking(upstream, visionize))
+
+		require.NoError(t, err)
+		assert.Equal(t, "sdd-skills", env.saved.Skills["visionize"].Plugin)
+		assert.Equal(t, "c2", env.saved.Skills["visionize"].Origin.Commit)
+		assert.NotEmpty(t, env.saved.Skills["visionize"].Origin.ContentHash)
+		assert.Equal(t, filepath.Join(folder, "skills/visionize"), linkTarget(t, env.path(".claude/skills/visionize")))
+		assert.Equal(t, filepath.Join(folder, "skills/visionize"), linkTarget(t, env.path(".agents/skills/visionize")))
+		assert.Contains(t, readFile(t, filepath.Join(folder, "skills/visionize/SKILL.md")), "name: visionize")
+		assert.Contains(t, report.Notes, "took in visionize, new in sdd-skills")
+	})
+	t.Run("a new skill the library cannot take in is skipped", func(t *testing.T) {
+		env, _ := newCloned(t)
+		upstream := sddClone(t, env, "sdd-c2", "", "c2", map[string]string{"skills/visionize/SKILL.md": "---\nname: visionize\n---\n"})
+		taken := visionize
+		taken.Name = "clarify"
+
+		report, err := env.useCase.ReplacePluginFolder(context.Background(), taking(upstream, taken, visionize))
+
+		require.NoError(t, err)
+		require.Len(t, report.Skipped, 2)
+		assert.Equal(t, "clarify", report.Skipped[0].Subject)
+		assert.ErrorContains(t, errors.New(report.Skipped[1].Reason), ErrMissingDescription.Error())
+		assert.NotContains(t, env.saved.Skills, "visionize")
+	})
+	t.Run("keeps the shared files the developer edited", func(t *testing.T) {
+		env, folder := newCloned(t)
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "scripts/jev_client.py"), []byte("edited"), 0o644))
+		upstream := sddClone(t, env, "sdd-c2", "", "c2", map[string]string{"scripts/new.py": "new"})
+		before := env.saved.Plugins["sdd-skills"].ContentHash
+		request := taking(upstream)
+		request.KeepShared = true
+
+		_, err := env.useCase.ReplacePluginFolder(context.Background(), request)
+
+		require.NoError(t, err)
+		assert.Equal(t, "edited", readFile(t, filepath.Join(folder, "scripts/jev_client.py")))
+		assert.Equal(t, "new", readFile(t, filepath.Join(folder, "scripts/new.py")))
+		assert.Equal(t, "ref: c2", readFile(t, filepath.Join(folder, ".git/HEAD")))
+		assert.Equal(t, before, env.saved.Plugins["sdd-skills"].ContentHash)
+	})
+	t.Run("a folder an earlier version copied becomes a clone, and connections follow the skills", func(t *testing.T) {
+		env := newEnvironment(t, RegistryRecord{})
+		_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{sddAdmission(sddPlugin(t, env), "clarify", provider.Claude)}})
+		require.NoError(t, err)
+		folder := filepath.Join(env.library, "sdd-skills")
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "scripts/jev_client.py"), []byte("edited"), 0o644))
+		upstream := sddClone(t, env, "nested", "plugins/sdd", "c2", nil)
+		env = env.reloaded(t)
+
+		_, err = env.useCase.ReplacePluginFolder(context.Background(), PluginFolderReplacementRequest{
+			Folder: "sdd-skills", Clone: upstream, PluginRoot: "plugins/sdd", Commit: "c2", KeepShared: true,
+			Skills: []PluginFolderSkillVo{{Name: "clarify", Place: "plugins/sdd/skills/clarify", Keep: true}}})
+
+		require.NoError(t, err)
+		moved := filepath.Join(folder, "plugins/sdd/skills/clarify")
+		assert.Equal(t, moved, linkTarget(t, env.path(".claude/skills/clarify")))
+		assert.Equal(t, skillDocumentNamed("clarify"), readFile(t, filepath.Join(moved, "SKILL.md")))
+		assert.Equal(t, "edited", readFile(t, filepath.Join(folder, "plugins/sdd/scripts/jev_client.py")))
+		assert.Equal(t, "ref: c2", readFile(t, filepath.Join(folder, ".git/HEAD")))
+		assert.Equal(t, "plugins/sdd/skills/clarify", env.saved.Skills["clarify"].Place)
+		assert.Equal(t, "plugins/sdd", env.saved.Plugins["sdd-skills"].Root)
+	})
+	t.Run("a skill left out keeps its own version where it is", func(t *testing.T) {
+		env, folder := newCloned(t)
+		upstream := sddClone(t, env, "sdd-c2", "", "c2", nil)
+
+		_, err := env.useCase.ReplacePluginFolder(context.Background(), PluginFolderReplacementRequest{Folder: "sdd-skills", Clone: upstream, Commit: "c2"})
+
+		require.NoError(t, err)
+		assert.Equal(t, skillDocumentNamed("clarify")+"c1\n", readFile(t, filepath.Join(folder, "skills/clarify/SKILL.md")))
+		assert.Equal(t, skillDocumentNamed("prd")+"mine\n", readFile(t, filepath.Join(folder, "skills/prd/SKILL.md")))
+	})
+	t.Run("refuses", func(t *testing.T) {
+		env, _ := newCloned(t)
+		upstream := sddClone(t, env, "sdd-c2", "", "c2", nil)
+
+		_, unknownErr := env.useCase.ReplacePluginFolder(context.Background(), PluginFolderReplacementRequest{Folder: "nothing"})
+		_, outsideErr := env.useCase.ReplacePluginFolder(context.Background(), PluginFolderReplacementRequest{Folder: "sdd-skills", Clone: upstream,
+			Skills: []PluginFolderSkillVo{{Name: "clarify", Place: "../elsewhere", Keep: true}}})
+		_, newOutsideErr := env.useCase.ReplacePluginFolder(context.Background(), PluginFolderReplacementRequest{Folder: "sdd-skills", Clone: upstream,
+			New: []PluginFolderSkillVo{{Name: "visionize", Place: "../elsewhere"}}})
+
+		assert.ErrorIs(t, unknownErr, ErrNotPluginFolder)
+		assert.ErrorIs(t, outsideErr, ErrInvalidPluginFolder)
+		assert.ErrorIs(t, newOutsideErr, ErrInvalidPluginFolder)
+	})
 }
 
 func TestLibraryUseCase_Regroup(t *testing.T) {
@@ -382,6 +576,20 @@ func TestLibraryUseCase_Regroup(t *testing.T) {
 		assert.Equal(t, place, linkTarget(t, env.path(".agents/skills/clarify")))
 		assert.Equal(t, recorded, env.saved.Skills["clarify"].Origin.ContentHash, "the edit stays an edit")
 		assert.Equal(t, "skills/clarify", env.saved.Skills["clarify"].Place)
+	})
+	t.Run("into a clone of its repository, where the library's version takes the clone's place", func(t *testing.T) {
+		env, _ := newHeldAlone(t)
+		clone := sddClone(t, env, "sdd-c2", "", "c2", nil)
+
+		_, err := env.useCase.Regroup(context.Background(), RegroupRequest{Skill: "clarify", Plugin: *cloneAdmission(clone, "", "c2", "clarify").Plugin})
+
+		require.NoError(t, err)
+		folder := filepath.Join(env.library, "sdd-skills")
+		assert.Equal(t, "edited by the developer", readFile(t, filepath.Join(folder, "skills/clarify/SKILL.md")))
+		assert.Equal(t, "ref: c2", readFile(t, filepath.Join(folder, ".git/HEAD")))
+		assert.True(t, exists(filepath.Join(folder, "skills/contract/SKILL.md")))
+		assert.Equal(t, filepath.Join(folder, "skills/clarify"), linkTarget(t, env.path(".claude/skills/clarify")))
+		assert.Equal(t, "c2", env.saved.Plugins["sdd-skills"].Commit)
 	})
 	t.Run("a preview changes nothing", func(t *testing.T) {
 		env, root := newHeldAlone(t)

@@ -106,6 +106,12 @@ func containing(lines []string, parts ...string) []string {
 	return found
 }
 
+// keepingClarify puts the clone at upstream in sdd-skills' place, keeping the library's clarify.
+func keepingClarify(upstream string) PluginFolderReplacementRequest {
+	return PluginFolderReplacementRequest{Folder: "sdd-skills", Clone: upstream, Commit: "c2",
+		Skills: []PluginFolderSkillVo{{Name: "clarify", Place: "skills/clarify", Keep: true}}}
+}
+
 func admitSdd(t *testing.T, env environment, root string, name string, assistants ...provider.Assistant) ChangeReportDto {
 	t.Helper()
 	report, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{sddAdmission(root, name, assistants...)}})
@@ -177,6 +183,27 @@ func TestLibraryUseCase_AutomaticActionsFollowThePluginInEachAssistant(t *testin
 	assert.False(t, exists(filepath.Join(env.library, "sdd-skills")))
 }
 
+func TestLibraryUseCase_AutomaticActionsOfAPluginInsideItsClone(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{}).withAutomaticActions()
+	root := sddClone(t, env, "nested", "plugins/sdd", "c1", map[string]string{"plugins/sdd/hooks/hooks.json": reviewHooks})
+	plugin := filepath.Join(env.library, "sdd-skills", "plugins", "sdd")
+
+	_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{
+		cloneAdmission(root, "plugins/sdd", "c1", "clarify", provider.Claude, provider.Antigravity)}})
+
+	require.NoError(t, err)
+	assert.Equal(t, []claudeHandlerVo{{Matcher: "Write|Edit", Timeout: 120,
+		Command: "CLAUDE_PLUGIN_ROOT='" + plugin + "' python3 \"" + plugin + "/scripts/review.py\""}}, claudeHandlers(t, env.path(".claude/settings.json")))
+	assert.Contains(t, antigravityHooks(t, env), "skillmgr:sdd-skills")
+
+	env = env.reloaded(t).withAutomaticActions()
+	_, err = env.useCase.Disconnect(context.Background(), DisconnectionRequest{Skill: "clarify", Assistants: []provider.Assistant{provider.Claude, provider.Antigravity}})
+
+	require.NoError(t, err)
+	assert.Empty(t, claudeHandlers(t, env.path(".claude/settings.json")), "what skillmgr wrote for the plugin is found inside the clone too")
+	assert.NotContains(t, antigravityHooks(t, env), "skillmgr:sdd-skills")
+}
+
 func TestLibraryUseCase_UpdatingAPluginUpdatesItsAutomaticActions(t *testing.T) {
 	newUpdated := func(t *testing.T, hooks string) (environment, string) {
 		t.Helper()
@@ -193,8 +220,7 @@ func TestLibraryUseCase_UpdatingAPluginUpdatesItsAutomaticActions(t *testing.T) 
 	}
 	update := func(t *testing.T, env environment, upstream string) ChangeReportDto {
 		t.Helper()
-		report, err := env.useCase.ReplaceShared(context.Background(), SharedReplacementRequest{
-			Folder: "sdd-skills", Root: upstream, SkillFolders: []string{"skills/clarify"}})
+		report, err := env.useCase.ReplacePluginFolder(context.Background(), keepingClarify(upstream))
 		require.NoError(t, err)
 		return report
 	}
@@ -299,8 +325,7 @@ func TestLibraryUseCase_CodexAutomaticActions(t *testing.T) {
 	upstream := env.path("download", "sdd-v2")
 	writeTree(t, upstream, map[string]string{"hooks/hooks.json": strings.ReplaceAll(reviewHooks, "review.py", "review2.py"),
 		"skills/clarify/SKILL.md": skillDocumentNamed("clarify")})
-	report, err := env.reloaded(t).withAutomaticActions().useCase.ReplaceShared(context.Background(), SharedReplacementRequest{
-		Folder: "sdd-skills", Root: upstream, SkillFolders: []string{"skills/clarify"}})
+	report, err := env.reloaded(t).withAutomaticActions().useCase.ReplacePluginFolder(context.Background(), keepingClarify(upstream))
 	require.NoError(t, err)
 	assert.Len(t, containing(report.Notes, "only after you trust them in Codex"), 1)
 	assert.Contains(t, readFile(t, env.path(".codex/hooks.json")), "review2.py")

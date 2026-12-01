@@ -31,7 +31,7 @@ Read these two first:
 
 1. **Never touch the real `$HOME`** in tests or local runs. Tests use `t.TempDir()`; manual runs use `HOME="$(mktemp -d)"`.
 2. **Only delete what the registry says we created.** Unmanaged files at a target path are reported, never overwritten.
-3. **Never move or edit a folder the developer named or a provider plugin** — those skills are `linked` (or copied). The one thing that moves is a real folder in an assistant's skill folder: it goes into the hub whole (`.git` included) and leaves a link behind, even when that assistant folder sits in a repository such as dotfiles — the developer asked for this (2026-12-01).
+3. **Never move or edit a folder the developer named or a provider plugin** — those skills are `linked` (or copied). The one thing that moves is a real folder in an assistant's skill folder: it goes into the hub whole (`.git` included) and leaves a link behind, even when that assistant folder sits in a repository such as dotfiles — the developer asked for this (2026-12-01). A skill imported from a repository lives in a whole clone of it (`.git` included), never a copy; `update` swaps in a newer clone, takes in the skills the repository added, and leaves alone a clone with the developer's own commits (2026-12-01).
 4. **Dependencies point to the core.** `skill` and `provider` import nothing from this module; `infrastructure/` implements interfaces declared by features; only `cmd/skillmgr/main.go` wires concrete types.
 5. **Behaviour lives next to its data.** Domain logic is a method on a `Domain` model; conversions are `source.ToTarget()`.
 6. **Interfaces describe behaviour, never data**, are declared by the consumer, and are named after the capability (`iGitRepositoryProxy`, not `iGitHubProxy`).

@@ -206,7 +206,8 @@ func TestGitImportUseCase_RefreshRebuildsAGeneratedSkillWhosePluginMoved(t *test
 	origin := env.saved(t).Skills["tdd--go"].Origin
 	assert.Equal(t, daveURL, origin.Repository)
 	assert.Equal(t, "plugins/tdd", origin.BundlePath)
-	assert.Equal(t, filepath.Join(env.cache, "dave__tdd", "plugins", "tdd", "commands", "go.md"), origin.Path)
+	assert.Equal(t, "plugins/tdd/commands/go.md", origin.Subpath)
+	assert.Empty(t, origin.Path)
 }
 
 func TestGitImportUseCase_RefreshOfASkillFromAPluginInsideTheMarketplace(t *testing.T) {

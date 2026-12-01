@@ -40,17 +40,20 @@ func newRepository(t *testing.T) (string, string) {
 func TestGitRepositoryProxy_Clone(t *testing.T) {
 	url, commit := newRepository(t)
 	tests := []struct {
-		name string
-		ref  string
+		name    string
+		ref     string
+		history bool
 	}{
 		{name: "default branch", ref: ""},
 		{name: "a named branch", ref: "v2"},
+		{name: "the default branch with its history", ref: "", history: true},
+		{name: "a named branch with its history", ref: "v2", history: true},
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
 			destination := filepath.Join(t.TempDir(), "clone")
 
-			cloned, err := NewGitRepositoryProxy("git").Clone(context.Background(), url, testCase.ref, destination)
+			cloned, err := NewGitRepositoryProxy("git").Clone(context.Background(), url, testCase.ref, destination, testCase.history)
 
 			require.NoError(t, err)
 			assert.Equal(t, commit, cloned)
@@ -73,7 +76,7 @@ func TestGitRepositoryProxy_CloneFailures(t *testing.T) {
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := NewGitRepositoryProxy(testCase.executable).Clone(context.Background(), testCase.url, testCase.ref, filepath.Join(t.TempDir(), "clone"))
+			_, err := NewGitRepositoryProxy(testCase.executable).Clone(context.Background(), testCase.url, testCase.ref, filepath.Join(t.TempDir(), "clone"), false)
 
 			assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreachable)
 		})
@@ -85,7 +88,7 @@ func TestGitRepositoryProxy_CommitCannotBeRead(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "fake-git")
 	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\ncase \"$1\" in clone) exec git \"$@\";; *) exit 3;; esac\n"), 0o755))
 
-	_, err := NewGitRepositoryProxy(script).Clone(context.Background(), url, "", filepath.Join(t.TempDir(), "clone"))
+	_, err := NewGitRepositoryProxy(script).Clone(context.Background(), url, "", filepath.Join(t.TempDir(), "clone"), false)
 
 	assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreachable)
 	assert.ErrorContains(t, err, "git could not read the commit")
@@ -108,7 +111,7 @@ func TestGitRepositoryProxy_NeverPromptsOverSSH(t *testing.T) {
 			script := filepath.Join(t.TempDir(), "recording-git")
 			require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s' \"$GIT_SSH_COMMAND\" > "+record+"\nexec git \"$@\"\n"), 0o755))
 
-			_, err := NewGitRepositoryProxy(script).Clone(context.Background(), url, "", filepath.Join(t.TempDir(), "clone"))
+			_, err := NewGitRepositoryProxy(script).Clone(context.Background(), url, "", filepath.Join(t.TempDir(), "clone"), false)
 
 			require.NoError(t, err)
 			content, err := os.ReadFile(record)
@@ -119,7 +122,7 @@ func TestGitRepositoryProxy_NeverPromptsOverSSH(t *testing.T) {
 }
 
 func TestGitRepositoryProxy_UnreachableMessageLeadsWithTheReason(t *testing.T) {
-	_, err := NewGitRepositoryProxy("git").Clone(context.Background(), "file:///nowhere/team/repo.git", "", filepath.Join(t.TempDir(), "clone"))
+	_, err := NewGitRepositoryProxy("git").Clone(context.Background(), "file:///nowhere/team/repo.git", "", filepath.Join(t.TempDir(), "clone"), false)
 
 	require.Error(t, err)
 	assert.Regexp(t, `^the repository could not be reached: file:///nowhere/team/repo.git \(git: fatal: .+\)$`, err.Error())
@@ -136,15 +139,48 @@ func TestGitRepositoryProxy_CloneAtACommit(t *testing.T) {
 	work := url[len("file://"):]
 	require.NoError(t, os.WriteFile(filepath.Join(work, "skills", "react", "SKILL.md"), []byte("second\n"), 0o644))
 	runGit(t, work, "commit", "--quiet", "-am", "second")
+	for _, history := range []bool{false, true} {
+		destination := filepath.Join(t.TempDir(), "clone")
+
+		cloned, err := NewGitRepositoryProxy("git").Clone(context.Background(), url, first, destination, history)
+
+		require.NoError(t, err)
+		assert.Equal(t, first, cloned)
+		content, err := os.ReadFile(filepath.Join(destination, "skills", "react", "SKILL.md"))
+		require.NoError(t, err)
+		assert.Equal(t, "---\nname: react\ndescription: React\n---\n", string(content))
+	}
+}
+
+func TestGitRepositoryProxy_CloneWithHistoryKeepsTheWholeRepository(t *testing.T) {
+	url, first := newRepository(t)
+	work := url[len("file://"):]
+	require.NoError(t, os.WriteFile(filepath.Join(work, "skills", "react", "SKILL.md"), []byte("second\n"), 0o644))
+	runGit(t, work, "commit", "--quiet", "-am", "second")
 	destination := filepath.Join(t.TempDir(), "clone")
 
-	cloned, err := NewGitRepositoryProxy("git").Clone(context.Background(), url, first, destination)
+	_, err := NewGitRepositoryProxy("git").Clone(context.Background(), url, "", destination, true)
 
 	require.NoError(t, err)
-	assert.Equal(t, first, cloned)
-	content, err := os.ReadFile(filepath.Join(destination, "skills", "react", "SKILL.md"))
+	assert.Equal(t, "2\n", runGit(t, destination, "rev-list", "--count", "HEAD"))
+	assert.Equal(t, url+"\n", runGit(t, destination, "remote", "get-url", "origin"))
+	assert.Contains(t, runGit(t, destination, "log", "--format=%H"), first)
+}
+
+func TestGitRepositoryProxy_Head(t *testing.T) {
+	url, commit := newRepository(t)
+	destination := filepath.Join(t.TempDir(), "clone")
+	_, err := NewGitRepositoryProxy("git").Clone(context.Background(), url, "", destination, true)
 	require.NoError(t, err)
-	assert.Equal(t, "---\nname: react\ndescription: React\n---\n", string(content))
+
+	head, err := NewGitRepositoryProxy("git").Head(context.Background(), destination)
+
+	require.NoError(t, err)
+	assert.Equal(t, commit, head)
+
+	_, err = NewGitRepositoryProxy("git").Head(context.Background(), t.TempDir())
+
+	assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreadable)
 }
 
 func TestGitRepositoryProxy_CloneAtACommitFailures(t *testing.T) {
@@ -164,7 +200,7 @@ func TestGitRepositoryProxy_CloneAtACommitFailures(t *testing.T) {
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, err := NewGitRepositoryProxy("git").Clone(context.Background(), testCase.url, "0123456789abcdef0123456789abcdef01234567", testCase.destination(t))
+			_, err := NewGitRepositoryProxy("git").Clone(context.Background(), testCase.url, "0123456789abcdef0123456789abcdef01234567", testCase.destination(t), false)
 
 			assert.ErrorIs(t, err, gitimport.ErrRepositoryUnreachable)
 		})

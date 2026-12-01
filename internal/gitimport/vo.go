@@ -296,6 +296,10 @@ const (
 	StatusUnreachable     RefreshStatus = "unreachable"
 	// StatusNotListed means the skill's plugin is no longer in its marketplace; the library copy is kept.
 	StatusNotListed RefreshStatus = "not-listed"
+	// StatusAdded means the plugin offers a skill it did not offer before, which the library takes in.
+	StatusAdded RefreshStatus = "added"
+	// StatusSkipped means a skill new in the plugin cannot be taken in, for instance because its name is taken.
+	StatusSkipped RefreshStatus = "skipped"
 )
 
 // EditPolicy decides what a refresh does with a skill the developer edited in the library.

@@ -93,7 +93,7 @@ func (domain AutomaticActionPlanDomain) Reconcile(library *LibraryDomain, source
 			if given && !runsItself {
 				desired = actions
 			}
-			applied, err := form.Apply(working, provider.PluginLocationVo{Name: name, Path: library.PluginPath(folder)}, desired)
+			applied, err := form.Apply(working, provider.PluginLocationVo{Name: name, Path: library.PluginPath(folder), Root: library.PluginRoot(folder)}, desired)
 			if err != nil {
 				domain.reportUnreadable(library, sources, &outcome, assistant)
 				break
@@ -179,12 +179,13 @@ func (domain AutomaticActionPlanDomain) reportUnreadable(library *LibraryDomain,
 	}
 }
 
-// pluginRoot is where a plugin folder's files are read from: the source this change copies them from, or the folder.
+// pluginRoot is where a plugin folder's plugin is read from: the source this change copies it from, or the plugin's
+// own folder in the library.
 func (domain AutomaticActionPlanDomain) pluginRoot(library *LibraryDomain, sources map[string]string, folder string) string {
 	if source, found := sources[folder]; found {
 		return source
 	}
-	return library.PluginPath(folder)
+	return library.PluginRoot(folder)
 }
 
 // actionsOf reads a plugin's automatic actions; a plugin whose hooks file cannot be read has none.

@@ -26,13 +26,18 @@ func NewGitRepositoryProxy(executable string) *GitRepositoryProxy {
 	return &GitRepositoryProxy{executable: executable}
 }
 
-// Clone makes a shallow clone of url at ref into destination and returns the checked-out commit. Git never asks
-// for credentials: HTTPS prompts are off and SSH runs in batch mode unless GIT_SSH_COMMAND is already set.
-func (proxy *GitRepositoryProxy) Clone(ctx context.Context, url, ref, destination string) (string, error) {
+// Clone clones url at ref into destination and returns the checked-out commit. With history the clone is a
+// whole one, history and remote included, ready to be kept as it is; without, only the commit is fetched, enough to
+// read the files. Git never asks for credentials: HTTPS prompts are off and SSH runs in batch mode unless
+// GIT_SSH_COMMAND is already set.
+func (proxy *GitRepositoryProxy) Clone(ctx context.Context, url, ref, destination string, history bool) (string, error) {
 	if commitPattern.MatchString(ref) {
-		return proxy.cloneCommit(ctx, url, ref, destination)
+		return proxy.cloneCommit(ctx, url, ref, destination, history)
 	}
-	arguments := []string{"clone", "--quiet", "--depth", "1"}
+	arguments := []string{"clone", "--quiet"}
+	if !history {
+		arguments = append(arguments, "--depth", "1")
+	}
 	if ref != "" {
 		arguments = append(arguments, "--branch", ref)
 	}
@@ -47,15 +52,30 @@ func (proxy *GitRepositoryProxy) Clone(ctx context.Context, url, ref, destinatio
 	return commit, nil
 }
 
-// cloneCommit checks out one commit: a shallow fetch of that commit when the server allows it, otherwise the
-// whole history.
-func (proxy *GitRepositoryProxy) cloneCommit(ctx context.Context, url, commit, destination string) (string, error) {
-	if _, reason, err := proxy.run(ctx, "init", "--quiet", destination); err != nil {
-		return "", fmt.Errorf("%w: %s (git: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
+// Head returns the commit the repository at directory has checked out.
+func (proxy *GitRepositoryProxy) Head(ctx context.Context, directory string) (string, error) {
+	commit, reason, err := proxy.run(ctx, "-C", directory, "rev-parse", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("%w: %s (git could not read the commit: %s)", gitimport.ErrRepositoryUnreadable, directory, reason)
 	}
-	if _, _, err := proxy.run(ctx, "-C", destination, "fetch", "--quiet", "--depth", "1", "--", url, commit); err != nil {
-		if _, reason, err := proxy.run(ctx, "-C", destination, "fetch", "--quiet", "--", url); err != nil {
+	return commit, nil
+}
+
+// cloneCommit checks out one commit. With history it clones the whole repository first; without, it fetches just
+// that commit when the server allows it, otherwise the whole history.
+func (proxy *GitRepositoryProxy) cloneCommit(ctx context.Context, url, commit, destination string, history bool) (string, error) {
+	if history {
+		if _, reason, err := proxy.run(ctx, "clone", "--quiet", "--no-checkout", "--", url, destination); err != nil {
 			return "", fmt.Errorf("%w: %s (git: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
+		}
+	} else {
+		if _, reason, err := proxy.run(ctx, "init", "--quiet", destination); err != nil {
+			return "", fmt.Errorf("%w: %s (git: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
+		}
+		if _, _, err := proxy.run(ctx, "-C", destination, "fetch", "--quiet", "--depth", "1", "--", url, commit); err != nil {
+			if _, reason, err := proxy.run(ctx, "-C", destination, "fetch", "--quiet", "--", url); err != nil {
+				return "", fmt.Errorf("%w: %s (git: %s)", gitimport.ErrRepositoryUnreachable, url, reason)
+			}
 		}
 	}
 	if _, reason, err := proxy.run(ctx, "-C", destination, "checkout", "--quiet", commit); err != nil {

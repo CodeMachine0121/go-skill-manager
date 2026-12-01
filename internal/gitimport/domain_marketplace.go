@@ -114,24 +114,12 @@ func (domain MarketplaceDomain) Compare(origin hub.OriginVo) PlaceChangeVo {
 	return change
 }
 
-// Follow rewrites a skill's origin to where its plugin lives now: the plugin's repository, ref and folder, the
-// skill's folder inside it, and for a generated skill the slash-command file in the new download.
+// Follow rewrites a skill's origin to where its plugin lives now: the plugin's repository, ref and folder, and the
+// skill's folder (or a generated skill's slash-command file) inside it.
 func (domain MarketplaceDomain) Follow(origin hub.OriginVo, change PlaceChangeVo) hub.OriginVo {
 	within, _ := filepath.Rel(filepath.FromSlash("/"+change.Before.Subpath), filepath.FromSlash("/"+origin.Subpath))
 	followed := origin
 	followed.Repository, followed.Reference, followed.BundlePath = change.After.URL, change.After.Ref, change.After.Subpath
 	followed.Subpath = path.Join(change.After.Subpath, filepath.ToSlash(within))
-	if origin.Path != "" {
-		command, _ := filepath.Rel(domain.folder(change.Before), origin.Path)
-		followed.Path = filepath.Join(domain.folder(change.After), command)
-	}
 	return followed
-}
-
-// folder is where a plugin place sits on disk: inside the marketplace's download, or in its own download.
-func (domain MarketplaceDomain) folder(place BundlePlaceVo) string {
-	if place.Local() {
-		return place.Folder
-	}
-	return filepath.Join(filepath.Dir(domain.directory), place.CacheKey(), filepath.FromSlash(place.Subpath))
 }

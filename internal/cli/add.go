@@ -139,6 +139,12 @@ func (flow addFlow) addFromRepository(ctx context.Context, reference string) err
 	if err != nil {
 		return err
 	}
+	// The clones wait only for this import: whatever happens, they are gone once it is over.
+	fetched := preview
+	defer func() {
+		flow.dependencies.GitImport.Discard(fetched)
+		flow.dependencies.GitImport.Discard(preview)
+	}()
 	if preview.Kind != skill.SourceKindMarketplace && len(flow.options.plugins) > 0 {
 		return fmt.Errorf("%s: %w", preview.Repository, gitimport.ErrNotMarketplace)
 	}

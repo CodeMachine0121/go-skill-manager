@@ -83,7 +83,7 @@ func newApplication(request applicationRequest) (*cobra.Command, error) {
 	relayCommand.SetOut(request.Output)
 	relayCommand.SetErr(request.ErrorOutput)
 	adoptionUseCase := adoption.NewAdoptionUseCase(catalog, libraryUseCase)
-	gitImportUseCase := gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy(request.GitExecutable), libraryUseCase, filepath.Join(metadata, "cache"))
+	gitImportUseCase := gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy(request.GitExecutable), libraryUseCase, metadata)
 	inventoryUseCase := inventory.NewInventoryUseCase(catalog, libraryUseCase)
 	pluginsUseCase := plugins.NewPluginsUseCase(libraryUseCase, catalog)
 	output := terminal.NewHomeAbbreviatingWriter(request.Output, request.HomeDirectory)

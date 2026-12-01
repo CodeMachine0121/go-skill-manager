@@ -59,8 +59,6 @@ type BundleVo struct {
 
 // SharedChangesVo is how a plugin folder's shared files compare with a newer version of the plugin.
 type SharedChangesVo struct {
-	// UpstreamSkillFolders are the newer plugin's skill folders, which are not shared files.
-	UpstreamSkillFolders []string
 	// UpToDate means the newer plugin's shared files are those last written.
 	UpToDate bool
 	// Edited means the folder's shared files are no longer those last written.

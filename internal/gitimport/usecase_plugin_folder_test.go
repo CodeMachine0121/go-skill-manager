@@ -48,7 +48,7 @@ func TestGitImportUseCase_ImportKeepsMarketplacePluginSkillsInThePluginFolder(t 
 	assert.Equal(t, skillFile("clarify", "Clarify"), readFile(t, filepath.Join(folder, "skills/clarify/SKILL.md")))
 	assert.Equal(t, skillFile("prd", "PRD"), readFile(t, filepath.Join(folder, "skills/prd/SKILL.md")))
 	assert.Equal(t, "client v1", readFile(t, filepath.Join(folder, "scripts/jev_client.py")))
-	assert.False(t, exists(filepath.Join(folder, "skills/contract")))
+	assert.True(t, exists(filepath.Join(folder, "skills/contract")), "the plugin's clone is kept whole")
 	assert.Equal(t, filepath.Join(folder, "skills/clarify"), linkTargetOf(t, filepath.Join(env.home, ".claude/skills/clarify")))
 	assert.Empty(t, report.Notes, "clarify finds its shared helper")
 	snapshot, err := env.hub.Snapshot(context.Background())
@@ -252,10 +252,13 @@ func TestGitImportUseCase_ImportFromAFolderOfARepository(t *testing.T) {
 
 	require.NoError(t, err)
 	folder := filepath.Join(env.library, "agent-skills")
-	assert.True(t, exists(filepath.Join(folder, "vercel-cli/SKILL.md")), "the folder is the plugin")
-	assert.Equal(t, "echo", readFile(t, filepath.Join(folder, "helpers/common.sh")))
-	assert.False(t, exists(filepath.Join(folder, "README.md")), "the repository's top is not part of the folder imported")
-	assert.Equal(t, "skills", env.saved(t).Skills["vercel-cli"].Origin.BundlePath)
+	assert.True(t, exists(filepath.Join(folder, "skills/vercel-cli/SKILL.md")), "the folder is the repository's clone")
+	assert.Equal(t, "echo", readFile(t, filepath.Join(folder, "skills/helpers/common.sh")))
+	assert.Equal(t, "x", readFile(t, filepath.Join(folder, "README.md")))
+	record := env.saved(t)
+	assert.Equal(t, "skills", record.Skills["vercel-cli"].Origin.BundlePath)
+	assert.Equal(t, "skills/vercel-cli", record.Skills["vercel-cli"].Place)
+	assert.Equal(t, "skills", record.Plugins["agent-skills"].Root)
 
 	t.Run("an update after the folder disappeared upstream keeps the shared files", func(t *testing.T) {
 		env.serves(t, "main", commitTwo, map[string]string{"README.md": "x"})
@@ -265,7 +268,7 @@ func TestGitImportUseCase_ImportFromAFolderOfARepository(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, report.Items, 1)
 		assert.Equal(t, StatusMissingUpstream, report.Items[0].Status)
-		assert.Equal(t, "echo", readFile(t, filepath.Join(folder, "helpers/common.sh")))
+		assert.Equal(t, "echo", readFile(t, filepath.Join(folder, "skills/helpers/common.sh")))
 	})
 }
 
@@ -295,12 +298,11 @@ func TestGitImportUseCase_RefreshOfSharedFilesThatCannotBeReadOrReplaced(t *test
 
 		assert.Error(t, err)
 	})
-	t.Run("a plugin folder whose skills cannot be moved", func(t *testing.T) {
+	t.Run("a plugin folder that cannot be replaced", func(t *testing.T) {
 		env := newEnvironment(t)
 		importSdd(t, env, "clarify")
-		skills := filepath.Join(env.library, "sdd-skills", "skills")
-		require.NoError(t, os.Chmod(skills, 0o555))
-		t.Cleanup(func() { _ = os.Chmod(skills, 0o755) })
+		require.NoError(t, os.Chmod(env.library, 0o555))
+		t.Cleanup(func() { _ = os.Chmod(env.library, 0o755) })
 		env.serves(t, "", commitTwo, marketplaceFile(sddEntry))
 		env.servesAt(t, tddURL, "", commitTwo, sddRepository("client v2"))
 
@@ -354,7 +356,7 @@ func TestGitImportUseCase_RegroupFailures(t *testing.T) {
 		env := newEnvironment(t)
 		heldAlone(t, env, "react-best-practices", fromCollection)
 		env.serves(t, "", commitOne, collection())
-		writeTree(t, env.cache, map[string]string{"keep": "x"})
+		writeTree(t, filepath.Join(env.library, hub.MetadataDirectory, "downloads"), map[string]string{"keep": "x"})
 		require.NoError(t, os.Chmod(env.library, 0o555))
 		t.Cleanup(func() { _ = os.Chmod(env.library, 0o755) })
 
@@ -398,7 +400,8 @@ func TestGitImportUseCase_ImportAPluginKeptInOneFolderOfItsRepository(t *testing
 
 	require.NoError(t, err)
 	folder := filepath.Join(env.library, "docs")
-	assert.Equal(t, skillFile("write", "Write"), readFile(t, filepath.Join(folder, "skills/write/SKILL.md")))
-	assert.Equal(t, "page", readFile(t, filepath.Join(folder, "templates/page.md")))
-	assert.False(t, exists(filepath.Join(folder, "README.md")), "the repository outside the plugin is not kept")
+	assert.Equal(t, skillFile("write", "Write"), readFile(t, filepath.Join(folder, "plugins/docs/skills/write/SKILL.md")))
+	assert.Equal(t, "page", readFile(t, filepath.Join(folder, "plugins/docs/templates/page.md")))
+	assert.Equal(t, "top of the repository", readFile(t, filepath.Join(folder, "README.md")), "the folder is the plugin's whole clone")
+	assert.Equal(t, "plugins/docs", env.saved(t).Plugins["docs"].Root)
 }

@@ -136,6 +136,15 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	case updatedMsg:
 		return model.receiveUpdate(message)
 	case fetchedMsg, bundlesChosenMsg, importPlannedMsg:
+		if !model.wizard.open {
+			// A download that finishes after the card closed is not imported from.
+			if downloaded, found := message.(fetchedMsg); found {
+				model.dependencies.GitImport.Discard(downloaded.preview)
+			}
+			if downloaded, found := message.(bundlesChosenMsg); found {
+				model.dependencies.GitImport.Discard(downloaded.preview)
+			}
+		}
 		model.wizard = model.wizard.receive(message, model.overview.Library)
 		return model, nil
 	case tea.KeyMsg:
@@ -272,6 +281,10 @@ func (model Model) driveWizard(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		model.wizard = importModel{}
 		return model.start("Importing…", model.run("", wizard.apply))
 	case !wizard.open:
+		model.dependencies.GitImport.Discard(wizard.preview)
+		if wizard.undownloaded != nil {
+			model.dependencies.GitImport.Discard(*wizard.undownloaded)
+		}
 		model.wizard = importModel{}
 		model.status = statusVo{text: "Import cancelled; nothing changed", tone: toneInfo}
 		return model, nil

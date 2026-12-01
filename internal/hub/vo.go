@@ -115,14 +115,31 @@ type PluginPlacementVo struct {
 	Folder string
 	// Source identifies where the plugin came from: the same Source may share a folder, another may not.
 	Source string
-	// Root is the plugin's folder in the download or installation.
+	// Root is what the plugin folder is made from: the plugin's folder in an installation, or a whole clone.
 	Root string
 	// Place is the skill's folder relative to Root, as a slash path.
 	Place string
 	// SkillFolders are every skill folder of the plugin relative to Root, chosen or not; they are never shared files.
+	// A clone keeps them all, so it has none.
 	SkillFolders []string
 	// DisplayRoot is the top of the download, from which missing files are named.
 	DisplayRoot string
+	// Clone marks Root as a clone of the plugin's repository: the plugin folder is the clone, kept whole with its
+	// history, at Commit. PluginRoot is where the plugin itself sits in it, and Offered every skill folder the
+	// plugin offers there (slash paths relative to Root).
+	Clone      bool
+	Commit     string
+	PluginRoot string
+	Offered    []string
+}
+
+// PluginFolderSkillVo is one skill of a plugin folder whose clone is being replaced: where it sits in the new clone,
+// where it now comes from, and whether the library keeps its own version of it.
+type PluginFolderSkillVo struct {
+	Name   string
+	Place  string
+	Origin OriginVo
+	Keep   bool
 }
 
 // StaysInLibrary tells whether the plugin folder and the skill's place in it are plain names inside the library: a
@@ -137,7 +154,7 @@ func (placement PluginPlacementVo) StaysInLibrary() bool {
 }
 
 // KeepsAlone tells whether the plugin is nothing but the skill itself, which then has nothing to share and is held
-// alone.
+// alone; a clone that is nothing but the skill is then the skill's own folder.
 func (placement PluginPlacementVo) KeepsAlone() bool {
 	return placement.Place == "" || placement.Place == "."
 }

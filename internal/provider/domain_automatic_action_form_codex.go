@@ -62,7 +62,7 @@ func (form CodexAutomaticActionForm) Apply(settings []byte, plugin PluginLocatio
 			notRunnable = append(notRunnable, NotRunnableVo{Action: action, Reason: "no such moment"})
 			continue
 		}
-		command := action.ExpandedCommand(plugin.Path)
+		command := action.ExpandedCommand(plugin.PluginRoot())
 		matcher := action.Tools
 		if action.Moment == MomentPreToolUse || action.Moment == MomentPostToolUse {
 			translated, unknown := action.TranslatedTools(codexToolNames)
@@ -71,9 +71,9 @@ func (form CodexAutomaticActionForm) Apply(settings []byte, plugin PluginLocatio
 				continue
 			}
 			matcher = translated
-			command = action.RelayedCommand(form.executable, Codex, plugin.Path)
+			command = action.RelayedCommand(form.executable, Codex, plugin.PluginRoot())
 		}
-		desired = append(desired, writtenEntryVo{Moment: action.Moment, Matcher: matcher, Command: pluginRootMark(plugin.Path) + command,
+		desired = append(desired, writtenEntryVo{Moment: action.Moment, Matcher: matcher, Command: pluginRootMark(plugin.PluginRoot()) + command,
 			Timeout: action.Timeout})
 	}
 	applied := table.Replace(plugin.Path, desired)

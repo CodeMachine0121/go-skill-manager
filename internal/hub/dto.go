@@ -59,7 +59,9 @@ type ReplacementRequest struct {
 	Skill  string
 	Source string
 	Origin OriginVo
-	DryRun bool
+	// History keeps Source's version control: the skill is a clone of its repository.
+	History bool
+	DryRun  bool
 }
 
 // RebuildRequest regenerates one generated skill from its slash command.
@@ -69,16 +71,30 @@ type RebuildRequest struct {
 	Commit string
 	// Origin, when set, is where the slash command lives now (its plugin moved); the skill is rebuilt from there.
 	Origin *OriginVo
-	DryRun bool
+	// CommandPath, when set, is where to read the slash command for this rebuild: a fresh clone that is gone once
+	// the update is over, so it is not recorded.
+	CommandPath string
+	DryRun      bool
 }
 
-// SharedReplacementRequest replaces a plugin folder's shared files with those of a newer version of the plugin.
-type SharedReplacementRequest struct {
+// PluginFolderReplacementRequest puts a newer clone of a plugin folder's repository in the folder's place, keeping
+// what the developer keeps of their own and taking in the skills the plugin has added.
+type PluginFolderReplacementRequest struct {
 	Folder string
-	// Root is the newer version of the plugin; SkillFolders are its skill folders relative to Root.
-	Root         string
-	SkillFolders []string
-	DryRun       bool
+	// Clone is the newer clone, copied whole. PluginRoot is the plugin's folder in it, Commit its commit and Offered
+	// every skill folder the plugin offers there (slash paths relative to Clone).
+	Clone      string
+	PluginRoot string
+	Commit     string
+	Offered    []string
+	// Skills says, for the folder's skills, where each sits in the clone, where it comes from now and whether the
+	// library keeps its own version. A skill of the folder left out keeps its own version where it is.
+	Skills []PluginFolderSkillVo
+	// KeepShared keeps the folder's own shared files, which the developer edited, over the clone's.
+	KeepShared bool
+	// New are skills the plugin offers that the library takes in; they go to every assistant the plugin is given to.
+	New    []PluginFolderSkillVo
+	DryRun bool
 }
 
 // RegroupRequest moves a skill held alone into its plugin folder.
@@ -135,6 +151,11 @@ type PluginFolderDto struct {
 	Source      string
 	ContentHash string
 	Skills      []string
+	// Commit is set when the folder is a clone of the plugin's repository, at that commit; Root is the plugin's own
+	// folder inside the clone and Offered every skill folder it offered there.
+	Commit  string
+	Root    string
+	Offered []string
 	// AutomaticActions tells, per assistant the plugin is given to, how its automatic actions stand.
 	AutomaticActions []AutomaticActionStatusDto
 }
