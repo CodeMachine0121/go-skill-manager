@@ -1,6 +1,11 @@
 package hub
 
-import "github.com/CodeMachine0121/go-skill-manager/internal/provider"
+import (
+	"path/filepath"
+	"strings"
+
+	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
+)
 
 // Kind is how a library skill holds its content.
 type Kind string
@@ -118,6 +123,17 @@ type PluginPlacementVo struct {
 	SkillFolders []string
 	// DisplayRoot is the top of the download, from which missing files are named.
 	DisplayRoot string
+}
+
+// StaysInLibrary tells whether the plugin folder and the skill's place in it are plain names inside the library: a
+// folder is one name that is not hidden, and a place never climbs out of the folder. Both come from repositories and
+// installed plugins, so a name such as "../.config" must never become a path.
+func (placement PluginPlacementVo) StaysInLibrary() bool {
+	folder := placement.Folder
+	if folder == "" || folder != filepath.Base(folder) || strings.HasPrefix(folder, ".") || !filepath.IsLocal(folder) {
+		return false
+	}
+	return placement.KeepsAlone() || filepath.IsLocal(filepath.FromSlash(placement.Place))
 }
 
 // KeepsAlone tells whether the plugin is nothing but the skill itself, which then has nothing to share and is held

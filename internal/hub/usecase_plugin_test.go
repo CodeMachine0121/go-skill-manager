@@ -179,6 +179,40 @@ func TestLibraryUseCase_AdmitRefusesAPluginFolderThatIsTaken(t *testing.T) {
 	}
 }
 
+func TestLibraryUseCase_AdmitRefusesAPluginFolderOutsideTheLibrary(t *testing.T) {
+	tests := []struct {
+		name   string
+		folder string
+		place  string
+	}{
+		{name: "a folder that climbs out of the library", folder: "../.config", place: "skills/saw"},
+		{name: "a folder that is a path", folder: "tools/../../outside", place: "skills/saw"},
+		{name: "a hidden folder", folder: ".skillmgr", place: "skills/saw"},
+		{name: "a place that climbs out of the folder", folder: "tools", place: "../../outside/saw"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			env := newEnvironment(t, RegistryRecord{})
+			root := env.path("download", "tools")
+			writeTree(t, root, map[string]string{"skills/saw/SKILL.md": skillDocumentNamed("saw"), "lib/x": "x"})
+
+			_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{{
+				Name: "saw", Source: filepath.Join(root, "skills/saw"), Placement: PlacementCopy, Origin: OriginVo{Type: OriginRepository},
+				Plugin: &PluginPlacementVo{Folder: testCase.folder, Source: "repository evil/tools", Root: root, Place: testCase.place,
+					SkillFolders: []string{"skills/saw"}},
+			}}})
+
+			assert.ErrorIs(t, err, ErrInvalidPluginFolder)
+			assert.False(t, exists(env.path(".config")))
+			assert.False(t, exists(env.path("outside")))
+			entries, _ := os.ReadDir(env.library)
+			for _, entry := range entries {
+				assert.Equal(t, MetadataDirectory, entry.Name(), "nothing but skillmgr's own folder is in the library")
+			}
+		})
+	}
+}
+
 func TestLibraryUseCase_AdmitRefusesASkillNamedLikeAPluginFolder(t *testing.T) {
 	env := newEnvironment(t, RegistryRecord{Plugins: map[string]PluginRecord{"tools": {Source: "repository alice/tools"}}})
 	source := env.path("download", "tools-skill")
@@ -339,17 +373,23 @@ func TestLibraryUseCase_Regroup(t *testing.T) {
 	})
 	t.Run("refusals", func(t *testing.T) {
 		env, root := newHeldAlone(t)
+		writeTree(t, filepath.Join(env.library, "tools"), map[string]string{"notes.txt": "not a plugin folder"})
 		taken := placement(root)
-		taken.Folder = MetadataDirectory
+		taken.Folder = "tools"
+		outside := placement(root)
+		outside.Folder = "../outside"
 		alone := placement(root)
 		alone.Place = "."
 
 		_, missing := env.useCase.Regroup(context.Background(), RegroupRequest{Skill: "nothing", Plugin: placement(root)})
 		_, folderTaken := env.useCase.Regroup(context.Background(), RegroupRequest{Skill: "clarify", Plugin: taken})
+		_, folderOutside := env.useCase.Regroup(context.Background(), RegroupRequest{Skill: "clarify", Plugin: outside})
 		_, nothingToShare := env.useCase.Regroup(context.Background(), RegroupRequest{Skill: "clarify", Plugin: alone})
 
 		assert.ErrorIs(t, missing, ErrSkillNotInLibrary)
 		assert.ErrorIs(t, folderTaken, ErrPluginFolderTaken)
+		assert.ErrorIs(t, folderOutside, ErrInvalidPluginFolder)
+		assert.False(t, exists(env.path("outside")))
 		assert.ErrorIs(t, nothingToShare, ErrNotHeldAlone)
 	})
 }

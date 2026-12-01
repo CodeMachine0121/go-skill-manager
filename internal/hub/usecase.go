@@ -380,6 +380,9 @@ func (useCase *LibraryUseCase) Regroup(ctx context.Context, request RegroupReque
 	if Kind(record.Kind) != KindOwned || record.Plugin != "" || placement.KeepsAlone() {
 		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Skill, ErrNotHeldAlone)
 	}
+	if !placement.StaysInLibrary() {
+		return ChangeReportDto{}, fmt.Errorf("%q: %w", placement.Folder, ErrInvalidPluginFolder)
+	}
 	if placement.Folder != request.Skill && library.FolderTaken(placement.Folder, placement.Source) {
 		return ChangeReportDto{}, fmt.Errorf("%s: %w", placement.Folder, ErrPluginFolderTaken)
 	}
@@ -459,11 +462,14 @@ func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *Chang
 	if placement != nil && (placement.KeepsAlone() || admission.Placement != PlacementCopy) {
 		placement = nil
 	}
-	if placement == nil {
+	switch {
+	case placement == nil:
 		if _, found := library.Plugin(name.String()); found {
 			return false, fmt.Errorf("%s: %w", name, ErrSkillExists)
 		}
-	} else if library.FolderTaken(placement.Folder, placement.Source) {
+	case !placement.StaysInLibrary():
+		return false, fmt.Errorf("%q: %w", placement.Folder, ErrInvalidPluginFolder)
+	case library.FolderTaken(placement.Folder, placement.Source):
 		return false, fmt.Errorf("%s: %w", placement.Folder, ErrPluginFolderTaken)
 	}
 	if admission.Placement == PlacementLink && document.HasStatedName() && document.Name() != name.String() {
