@@ -16,7 +16,11 @@ func NewUpdateCommand(gitImport *GitImportUseCase, prompter *terminal.Prompter) 
 	command := &cobra.Command{
 		Use:   "update [skill]",
 		Short: "Refresh skills imported from repositories",
-		Args:  cobra.MaximumNArgs(1),
+		Long: "Download the repositories skills were imported from again and refresh those skills, or only the named one.\n" +
+			"Skills you edited are kept, or you are asked at a terminal; --overwrite replaces them.\n" +
+			"Skills from a marketplace follow it: a plugin that moved or now points to another version is followed,\n" +
+			"one no longer listed is kept as it is.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
 			request := RefreshRequest{Policy: PolicyKeep, DryRun: dryRun}
 			if len(arguments) == 1 {

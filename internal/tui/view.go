@@ -350,8 +350,8 @@ func (model Model) keyLine() string {
 			keys = append(keys, [2]string{"enter", "adopt"})
 		}
 	}
-	keys = append(keys, [2]string{"←→", "assistant"}, [2]string{"/", "filter"}, [2]string{"f", "show"},
-		[2]string{"g", "import"}, [2]string{"?", "help"}, [2]string{"q", "quit"})
+	keys = append(keys, [2]string{"←→", "assistant"}, [2]string{"/", "filter"}, [2]string{"g", "import"},
+		[2]string{"p", "plugins"}, [2]string{"?", "help"}, [2]string{"f", "show"}, [2]string{"q", "quit"})
 	line := ""
 	for _, key := range keys {
 		next := " " + keyStyle.Render(key[0]) + " " + mutedStyle.Render(key[1])
@@ -371,8 +371,8 @@ func (model Model) helpView(width int) string {
 	groups := []group{
 		{"MOVE", [][2]string{{"↑↓ j k", "choose a skill"}, {"←→ h l tab", "choose an assistant"}, {"pgup pgdn", "page up or down"}, {"home end", "first or last skill"}}},
 		{"LINK", [][2]string{{"space", "link or unlink a cell"}, {"a", "link everywhere"}, {"u", "unlink everywhere (asks)"}}},
-		{"HUB", [][2]string{{"enter", "adopt into hub (asks)"}, {"d", "remove from hub (asks)"}, {"g", "import from a repository"}, {"U", "update plugins"}, {"p", "plugins"}}},
-		{"VIEW", [][2]string{{"/", "filter by name"}, {"f", "cycle what is shown"}, {"esc", "show every skill"}, {"r", "refresh"}}},
+		{"HUB", [][2]string{{"enter", "adopt into hub (asks)"}, {"d", "remove from hub (asks)"}, {"g", "import from a repository"}, {"U", "update plugins and repos"}, {"p", "plugins, as a whole"}}},
+		{"VIEW", [][2]string{{"/", "filter by name"}, {"f", "cycle what is shown"}, {"esc", "show every skill"}, {"r", "refresh"}, {"?", "these keys"}, {"q", "quit"}}},
 	}
 	column := width / 2
 	render := func(entry group) []string {
