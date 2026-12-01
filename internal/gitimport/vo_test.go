@@ -76,6 +76,34 @@ func TestReferenceVo_Names(t *testing.T) {
 	assert.Equal(t, "vercel-labs__agent-skills", reference.CacheKey())
 }
 
+func TestReferenceVo_CacheKey(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		ref      string
+		expected string
+	}{
+		{name: "GitHub keeps the name it always had", input: "vercel-labs/agent-skills", expected: "vercel-labs__agent-skills"},
+		{name: "a GitHub address", input: "https://github.com/vercel-labs/agent-skills", expected: "vercel-labs__agent-skills"},
+		{name: "another host is part of the name", input: "https://gitlab.com/vercel-labs/agent-skills", expected: "gitlab.com__vercel-labs__agent-skills"},
+		{name: "an ssh address of another host", input: "git@gitlab.com:vercel-labs/agent-skills.git", expected: "gitlab.com__vercel-labs__agent-skills"},
+		{name: "a pinned ref is part of the name", input: "vercel-labs/agent-skills", ref: "release/v1", expected: "vercel-labs__agent-skills@release_v1"},
+		{name: "a ref in a web address", input: "https://github.com/vercel-labs/agent-skills/tree/v2/skills", expected: "vercel-labs__agent-skills@v2"},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			reference, err := NewReferenceVo(testCase.input)
+			require.NoError(t, err)
+			if testCase.ref != "" {
+				reference.Ref = testCase.ref
+			}
+
+			assert.Equal(t, testCase.expected, reference.CacheKey())
+			assert.Equal(t, "vercel-labs__agent-skills", reference.LegacyCacheKey())
+		})
+	}
+}
+
 func TestReferenceVo_SameRepository(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -112,7 +140,7 @@ func TestBundlePlaceVo(t *testing.T) {
 		{name: "a commit", place: NewBundlePlaceVo("https://github.com/bob/tdd.git", "0123456789abcdef0123456789abcdef01234567", ""),
 			expectedKey: "bob__tdd@0123456789abcdef0123456789abcdef01234567", expectedDescribe: "bob/tdd @ 0123456", expectedVersion: "0123456"},
 		{name: "an address this tool cannot parse", place: NewBundlePlaceVo("ftp://host/x/tool.git", "", ""),
-			expectedKey: "repository__tool", expectedDescribe: "repository/tool", expectedVersion: "the latest version"},
+			expectedKey: "host__repository__tool", expectedDescribe: "repository/tool", expectedVersion: "the latest version"},
 		{name: "the marketplace itself", place: BundlePlaceVo{Folder: "/cache/m", URL: "https://github.com/a/m.git"},
 			expectedKey: "a__m", expectedDescribe: "this repository", expectedVersion: "the latest version"},
 		{name: "a folder of the marketplace", place: BundlePlaceVo{Folder: "/cache/m/plugins/a", URL: "https://github.com/a/m.git", Subpath: "plugins/a"},

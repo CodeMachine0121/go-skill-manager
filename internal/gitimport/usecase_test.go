@@ -445,6 +445,48 @@ func TestGitImportUseCase_RefreshRebuildsSkillsMadeFromSlashCommands(t *testing.
 	assert.Equal(t, commitTwo, env.saved(t).Skills["sdd-skills--review"].Origin.Commit)
 }
 
+func TestGitImportUseCase_RefreshMovesASkillMadeFromACommandOutOfALegacyDownload(t *testing.T) {
+	env := newEnvironment(t)
+	env.serves(t, "v1", commitOne, bundleRepository("---\ndescription: Review\n---\nLook.\n"))
+	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills", Ref: "v1"})
+	require.NoError(t, err)
+	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
+	require.NoError(t, err)
+	current := filepath.Join(env.cache, "vercel-labs__agent-skills@v1")
+	legacy := filepath.Join(env.cache, "vercel-labs__agent-skills")
+	require.NoError(t, os.Rename(current, legacy))
+	record := env.saved(t)
+	generated := record.Skills["sdd-skills--review"]
+	generated.Origin.Path = filepath.Join(legacy, "commands/review.md")
+	record.Skills["sdd-skills--review"] = generated
+	require.NoError(t, env.registry.Save(context.Background(), record))
+	env.serves(t, "v1", commitTwo, bundleRepository("---\ndescription: Review carefully\n---\nLook.\n"))
+
+	report, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
+
+	require.NoError(t, err)
+	assert.Equal(t, StatusUpdated, itemOf(report, "sdd-skills--review").Status)
+	assert.Equal(t, filepath.Join(current, "commands/review.md"), env.saved(t).Skills["sdd-skills--review"].Origin.Path)
+	assert.Contains(t, readFile(t, filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")), "Review carefully")
+}
+
+func TestGitImportUseCase_SyncLeavesSkillsMadeFromARepositorysCommandsToUpdate(t *testing.T) {
+	env := newEnvironment(t)
+	env.serves(t, "", commitOne, bundleRepository("---\ndescription: Review\n---\nLook.\n"))
+	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+	require.NoError(t, err)
+	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
+	require.NoError(t, err)
+	writeTree(t, filepath.Join(env.cache, "vercel-labs__agent-skills"), map[string]string{
+		"commands/review.md": "---\ndescription: Review from a newer download an update check made\n---\nLook.\n"})
+
+	_, err = env.hub.Repair(context.Background(), hub.RepairRequest{})
+
+	require.NoError(t, err)
+	assert.NotContains(t, readFile(t, filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")), "newer download")
+	assert.Equal(t, commitOne, env.saved(t).Skills["sdd-skills--review"].Origin.Commit)
+}
+
 func TestGitImportUseCase_RefreshOfAGeneratedSkillWhoseCommandIsGone(t *testing.T) {
 	env := newEnvironment(t)
 	env.serves(t, "", commitOne, bundleRepository("Look.\n"))

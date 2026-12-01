@@ -257,14 +257,23 @@ func (useCase *GitImportUseCase) refreshRepository(ctx context.Context, skills [
 	if err != nil {
 		reference = ReferenceVo{URL: origin.Repository, Owner: "repository", Repository: filepath.Base(origin.Repository)}
 	}
+	reference.Ref = origin.Reference
 	directory := filepath.Join(useCase.cacheRoot, reference.CacheKey())
+	legacy := filepath.Join(useCase.cacheRoot, reference.LegacyCacheKey())
 	commit, cloneErr := useCase.clone(ctx, origin.Repository, origin.Reference, directory)
 	items := []RefreshItemDto{}
 	for _, librarySkill := range skills {
 		if cloneErr == nil {
 			shared.note(librarySkill, filepath.Join(directory, filepath.FromSlash(librarySkill.Origin.BundlePath)))
 		}
-		item, err := useCase.refreshSkill(ctx, librarySkill, directory, commit, cloneErr, false, request)
+		// A skill made from a slash command reads it from the download; one downloaded before hosts and refs named
+		// the download folder follows its command into the new folder.
+		moved := false
+		if relative, err := filepath.Rel(legacy, librarySkill.Origin.Path); librarySkill.Kind == hub.KindGenerated && legacy != directory &&
+			err == nil && filepath.IsLocal(relative) {
+			librarySkill.Origin.Path, moved = filepath.Join(directory, relative), true
+		}
+		item, err := useCase.refreshSkill(ctx, librarySkill, directory, commit, cloneErr, moved, request)
 		if err != nil {
 			return items, err
 		}
@@ -331,10 +340,7 @@ func (useCase *GitImportUseCase) refreshGenerated(ctx context.Context, librarySk
 	if _, err := os.Stat(librarySkill.Origin.Path); errors.Is(err, fs.ErrNotExist) {
 		return RefreshItemDto{Skill: name, Status: StatusMissingUpstream, Message: name + " no longer exists in the repository; the library copy is kept"}, nil
 	}
-	rebuild := hub.RebuildRequest{Skill: name, Commit: commit, DryRun: request.DryRun}
-	if librarySkill.Origin.Marketplace != "" {
-		rebuild.Origin = &librarySkill.Origin
-	}
+	rebuild := hub.RebuildRequest{Skill: name, Commit: commit, DryRun: request.DryRun, Origin: &librarySkill.Origin}
 	if _, err := useCase.library.Rebuild(ctx, rebuild); err != nil {
 		return RefreshItemDto{}, err
 	}

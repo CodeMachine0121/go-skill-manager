@@ -54,8 +54,22 @@ func (reference ReferenceVo) DisplayName() string {
 	return reference.Owner + "/" + reference.Repository
 }
 
-// CacheKey names the repository's download folder.
+// CacheKey names the repository's download folder: "owner__repo" for GitHub, with the host in front for any other
+// host and "@ref" after it for a pinned ref, so two hosts or two refs of one repository never share a download.
 func (reference ReferenceVo) CacheKey() string {
+	safe := strings.NewReplacer("/", "_", "\\", "_", ":", "_")
+	key := reference.Owner + "__" + reference.Repository
+	if host, _, _ := strings.Cut(reference.location(), "/"); host != "" && host != "github.com" {
+		key = safe.Replace(host) + "__" + key
+	}
+	if reference.Ref != "" {
+		key += "@" + safe.Replace(reference.Ref)
+	}
+	return key
+}
+
+// LegacyCacheKey is the download folder name used before hosts and refs were part of it.
+func (reference ReferenceVo) LegacyCacheKey() string {
 	return reference.Owner + "__" + reference.Repository
 }
 
@@ -111,11 +125,7 @@ func (place BundlePlaceVo) Reference() ReferenceVo {
 
 // CacheKey names the place's download folder; a ref gets its own folder so two pins never share one.
 func (place BundlePlaceVo) CacheKey() string {
-	key := place.Reference().CacheKey()
-	if place.Ref != "" {
-		key += "@" + strings.NewReplacer("/", "_", "\\", "_", ":", "_").Replace(place.Ref)
-	}
-	return key
+	return place.Reference().CacheKey()
 }
 
 // Describe says where the plugin lives, for people: "bob/tdd", "bob/tdd (plugins/docs)", "bob/tdd @ v1.2",

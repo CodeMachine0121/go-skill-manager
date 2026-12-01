@@ -306,7 +306,9 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 				report.Notes = append(report.Notes, fmt.Sprintf("%s is broken: %s no longer exists", name, record.Target))
 			}
 		}
-		if Kind(record.Kind) == KindGenerated {
+		// A skill made from a repository's slash command is brought up to date by update, from a fresh download;
+		// the download it was read from may be one an update check has since replaced.
+		if Kind(record.Kind) == KindGenerated && record.Origin.Repository == "" {
 			changed = useCase.planRebuild(library, plan, &report, name, record) || changed
 		}
 	}
