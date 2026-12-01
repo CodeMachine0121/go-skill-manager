@@ -296,6 +296,9 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 					plan.Add(newRemoveSymlinkStep(connection.Path, fmt.Sprintf("remove connection %s", connection.Path)))
 				}
 			}
+			if record.Plugin != "" && len(library.SkillsIn(record.Plugin)) == 1 {
+				useCase.planLeftPluginFolder(library, plan, record.Plugin)
+			}
 			library.RemoveSkill(name)
 			report.Notes = append(report.Notes, fmt.Sprintf("forgot %s: its folder %s is missing", name, skillPath))
 			changed = true
@@ -570,6 +573,8 @@ func (useCase *LibraryUseCase) planRemoval(library *LibraryDomain, plan *ChangeP
 		}
 	}
 	_, statErr := os.Lstat(skillPath)
+	lastOfPlugin := record.Plugin != "" && len(library.SkillsIn(record.Plugin)) == 1
+	pluginFolderRemoved := false
 	switch {
 	case statErr != nil:
 	case restore && Kind(record.Kind) == KindOwned:
@@ -581,13 +586,27 @@ func (useCase *LibraryUseCase) planRemoval(library *LibraryDomain, plan *ChangeP
 		plan.Add(createSymlinkStep{path: origin.Path, target: record.Target, description: fmt.Sprintf("return %s to %s", name, origin.Path)})
 	case Kind(record.Kind) == KindLinked:
 		plan.Add(newRemoveSymlinkStep(skillPath, fmt.Sprintf("remove %s from the library (its folder %s is kept)", name, record.Target)))
-	case record.Plugin != "" && len(library.SkillsIn(record.Plugin)) == 1:
+	case lastOfPlugin:
 		plan.Add(removeTreeStep{path: library.PluginPath(record.Plugin), trash: library.TrashPath(record.Plugin),
 			description: fmt.Sprintf("delete %s from the library, with the plugin folder %s it was the last skill of", name, record.Plugin)})
+		pluginFolderRemoved = true
 	default:
 		plan.Add(removeTreeStep{path: skillPath, trash: library.TrashPath(name), description: fmt.Sprintf("delete %s from the library", name)})
 	}
+	if lastOfPlugin && !pluginFolderRemoved {
+		useCase.planLeftPluginFolder(library, plan, record.Plugin)
+	}
 	library.RemoveSkill(name)
+}
+
+// planLeftPluginFolder deletes a plugin folder whose last skill is leaving the library some other way (returned to
+// where it came from, or already gone), so its shared files are not left behind under a name nothing records.
+func (useCase *LibraryUseCase) planLeftPluginFolder(library *LibraryDomain, plan *ChangePlanDomain, folder string) {
+	if _, err := os.Lstat(library.PluginPath(folder)); err != nil {
+		return
+	}
+	plan.Add(removeTreeStep{path: library.PluginPath(folder), trash: library.TrashPath(folder),
+		description: fmt.Sprintf("delete the plugin folder %s, which no longer holds any skill", folder)})
 }
 
 // planConnections plans giving library skill name to assistants; quiet leaves out an assistant that already has it.

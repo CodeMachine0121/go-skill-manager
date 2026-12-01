@@ -274,6 +274,38 @@ func TestLibraryUseCase_RemovePluginSkills(t *testing.T) {
 	assert.Empty(t, snapshot.Plugins)
 }
 
+func TestLibraryUseCase_TheLastSkillLeavingDoesNotLeaveItsPluginFolderBehind(t *testing.T) {
+	tests := []struct {
+		name  string
+		leave func(t *testing.T, env environment, folder string)
+	}{
+		{name: "removing a skill whose folder is already gone", leave: func(t *testing.T, env environment, folder string) {
+			require.NoError(t, os.RemoveAll(filepath.Join(folder, "skills/clarify")))
+			_, err := env.useCase.Remove(context.Background(), RemovalRequest{Skill: "clarify", Confirmed: true})
+			require.NoError(t, err)
+		}},
+		{name: "sync forgetting a skill whose folder is gone", leave: func(t *testing.T, env environment, folder string) {
+			require.NoError(t, os.RemoveAll(filepath.Join(folder, "skills/clarify")))
+			_, err := env.useCase.Repair(context.Background(), RepairRequest{})
+			require.NoError(t, err)
+		}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			env := newEnvironment(t, RegistryRecord{})
+			root := sddPlugin(t, env)
+			_, err := env.useCase.Admit(context.Background(), AdmitRequest{Skills: []AdmissionVo{sddAdmission(root, "clarify")}})
+			require.NoError(t, err)
+			folder := filepath.Join(env.library, "sdd-skills")
+			require.True(t, exists(filepath.Join(folder, "scripts/jev_client.py")))
+
+			testCase.leave(t, env.reloaded(t), folder)
+
+			assert.False(t, exists(folder), "the plugin folder and its shared files go with its last skill")
+		})
+	}
+}
+
 func TestLibraryUseCase_ReplaceShared(t *testing.T) {
 	env := newEnvironment(t, RegistryRecord{})
 	root := sddPlugin(t, env)
