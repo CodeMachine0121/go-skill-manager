@@ -536,18 +536,32 @@ func TestGitImportUseCase_RefreshOfAGeneratedSkillThatCannotBeRebuilt(t *testing
 	assert.Error(t, refreshErr)
 }
 
-func TestGitImportUseCase_ReplacingTheDownloadFails(t *testing.T) {
+func TestGitImportUseCase_APreviousDownloadThatCannotBeDeletedDoesNotBlockTheNewOne(t *testing.T) {
 	env := newEnvironment(t)
 	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills/locked/file": "x"})
 	locked := filepath.Join(env.cache, "vercel-labs__agent-skills", "locked")
 	require.NoError(t, os.Chmod(locked, 0o555))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(env.cache, "vercel-labs__agent-skills.previous", "locked"), 0o755) })
 	env.serves(t, "", commitOne, collection())
 
 	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
 
-	assert.ErrorContains(t, err, "clear")
+	require.NoError(t, err)
+	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills", "locked")), "the new download replaced the previous one")
 	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills.download")))
+}
+
+func TestGitImportUseCase_APreviousDownloadThatCannotBeSetAsideIsKept(t *testing.T) {
+	env := newEnvironment(t)
+	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills/commands/review.md": "Look.\n"})
+	require.NoError(t, os.Chmod(env.cache, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(env.cache, 0o755) })
+	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Return(commitOne, nil).Once()
+
+	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+
+	assert.Error(t, err)
+	assert.Equal(t, "Look.\n", readFile(t, filepath.Join(env.cache, "vercel-labs__agent-skills/commands/review.md")))
 }
 
 func TestGitImportUseCase_ADownloadThatProducedNothingCannotReplaceThePreviousOne(t *testing.T) {

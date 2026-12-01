@@ -359,13 +359,23 @@ func (useCase *GitImportUseCase) clone(ctx context.Context, url, ref, directory 
 		_ = os.RemoveAll(download)
 		return "", err
 	}
-	if err := os.RemoveAll(directory); err != nil {
+	// The previous download is set aside, not deleted, until the new one is in place, so a failure in between
+	// leaves the previous one where it was.
+	previous := directory + ".previous"
+	if err := os.RemoveAll(previous); err != nil {
 		_ = os.RemoveAll(download)
-		return "", fmt.Errorf("clear %s: %w", directory, err)
+		return "", fmt.Errorf("clear %s: %w", previous, err)
+	}
+	if err := os.Rename(directory, previous); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		_ = os.RemoveAll(download)
+		return "", fmt.Errorf("set %s aside: %w", directory, err)
 	}
 	if err := os.Rename(download, directory); err != nil {
+		_ = os.Rename(previous, directory)
+		_ = os.RemoveAll(download)
 		return "", fmt.Errorf("replace %s: %w", directory, err)
 	}
+	_ = os.RemoveAll(previous)
 	return commit, nil
 }
 
