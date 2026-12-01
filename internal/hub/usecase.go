@@ -287,7 +287,10 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 	for _, name := range library.Names() {
 		record, _ := library.Skill(name)
 		skillPath := library.SkillPath(name)
-		if _, err := os.Lstat(skillPath); err != nil {
+		if _, err := os.Lstat(skillPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			report.Notes = append(report.Notes, fmt.Sprintf("left %s as it is: its folder %s cannot be read (%v)", name, skillPath, err))
+			continue
+		} else if err != nil {
 			for _, connection := range library.ConnectionsOf(name) {
 				if pointsTo(connection.Path, skillPath) {
 					plan.Add(newRemoveSymlinkStep(connection.Path, fmt.Sprintf("remove connection %s", connection.Path)))

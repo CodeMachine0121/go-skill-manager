@@ -111,6 +111,35 @@ func TestLibraryUseCase_RepairFixesConnections(t *testing.T) {
 	}, report.Notes)
 }
 
+func TestLibraryUseCase_RepairKeepsASkillItCannotRead(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	writeTree(t, env.library, map[string]string{"tools/skills/saw/SKILL.md": skillDocumentNamed("saw")})
+	connection := env.path(".claude/skills/saw")
+	link(t, filepath.Join(env.library, "tools/skills/saw"), connection)
+	useRecord(env, RegistryRecord{
+		Plugins:     map[string]PluginRecord{"tools": {Source: "repository alice/tools"}},
+		Skills:      map[string]SkillRecord{"saw": {Kind: "owned", Plugin: "tools", Place: "skills/saw"}},
+		Connections: []ConnectionRecord{{Skill: "saw", Assistant: "claude", Path: connection}},
+	})
+	locked := filepath.Join(env.library, "tools")
+	require.NoError(t, os.Chmod(locked, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	report, err := env.useCase.Repair(context.Background(), RepairRequest{})
+
+	require.NoError(t, err)
+	require.NoError(t, os.Chmod(locked, 0o755))
+	for _, call := range env.registry.Calls {
+		if call.Method == "Save" {
+			assert.Contains(t, call.Arguments.Get(1).(RegistryRecord).Skills, "saw", "a folder that cannot be read is not a missing folder")
+		}
+	}
+	assert.Empty(t, report.Changes)
+	assert.Equal(t, filepath.Join(env.library, "tools/skills/saw"), linkTarget(t, connection))
+	assert.True(t, exists(filepath.Join(env.library, "tools/skills/saw/SKILL.md")))
+	assert.Contains(t, report.Notes[0], "left saw as it is")
+}
+
 func TestLibraryUseCase_RepairWhenEverythingIsInOrder(t *testing.T) {
 	env := newEnvironment(t, RegistryRecord{})
 	clarifyPath := filepath.Join(env.library, "clarify")
