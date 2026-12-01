@@ -126,11 +126,19 @@ func (prompter *Prompter) Ask(question string) (string, error) {
 
 // readLine waits for the next answer, or for the developer to interrupt.
 func (prompter *Prompter) readLine() (string, error) {
+	// An interruption wins over an answer or the end of input that arrives at the same moment: select would pick
+	// between them at random.
+	if prompter.ctx.Err() != nil {
+		return "", ErrInterrupted
+	}
 	prompter.reading.Do(func() { go prompter.readAnswers() })
 	select {
 	case <-prompter.ctx.Done():
 		return "", ErrInterrupted
 	case line, open := <-prompter.lines:
+		if prompter.ctx.Err() != nil {
+			return "", ErrInterrupted
+		}
 		if !open {
 			return "", ErrChoiceRequired
 		}

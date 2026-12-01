@@ -190,3 +190,17 @@ func TestPrompter_InterruptedWhileInputIsWaitingToBeRead(t *testing.T) {
 	assert.Equal(t, "1", first)
 	assert.ErrorIs(t, interrupted, ErrInterrupted)
 }
+
+func TestPrompter_AnInterruptionWinsOverTheEndOfInput(t *testing.T) {
+	interrupted, cancel := context.WithCancel(context.Background())
+	prompter := NewPrompter(interrupted, strings.NewReader(""), new(bytes.Buffer), true)
+	_, endOfInput := prompter.Confirm("Go on?", true)
+	require.ErrorIs(t, endOfInput, ErrChoiceRequired, "the input has ended")
+	cancel()
+
+	for range 200 {
+		_, err := prompter.Confirm("Go on?", true)
+
+		require.ErrorIs(t, err, ErrInterrupted, "an interruption and the end of input are both there; the interruption wins")
+	}
+}
