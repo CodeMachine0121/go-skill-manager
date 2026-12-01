@@ -69,10 +69,21 @@ func (step moveTreeStep) move(from, to string) error {
 		_ = os.RemoveAll(to)
 		return err
 	}
-	if err := os.RemoveAll(from); err != nil {
-		return fmt.Errorf("a complete copy was made at %s, but %s could not be fully removed (remove what is left there by hand): %w", to, from, err)
+	// The original is set aside in one atomic rename before it is deleted, so it is never left half-deleted: either it
+	// is still whole where it was, or the verified copy is the only content that matters.
+	aside := movedAsidePath(from)
+	if err := os.Rename(from, aside); err != nil {
+		_ = os.RemoveAll(to)
+		return fmt.Errorf("move %s: %w", from, err)
 	}
+	_ = os.RemoveAll(aside)
 	return nil
+}
+
+// movedAsidePath is the hidden place next to a folder where a move across filesystems sets the original aside before
+// deleting it.
+func movedAsidePath(folder string) string {
+	return filepath.Join(filepath.Dir(folder), "."+filepath.Base(folder)+".skillmgr-moved")
 }
 
 // copyTreeStep copies a folder into place, leaving out the folders in exclude (slash paths relative to from).

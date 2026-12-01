@@ -88,8 +88,18 @@ func TestMoveTreeStep_AcrossFilesystems(t *testing.T) {
 	lockedParent := filepath.Join(root, "locked")
 	readOnly(t, lockedParent)
 	err := moveTreeStep{from: filepath.Join(lockedParent, "inner"), to: filepath.Join(root, "moved"), rename: crossDevice}.apply()
-	assert.ErrorContains(t, err, "a complete copy was made at "+filepath.Join(root, "moved"))
-	assert.Equal(t, "y", readFile(t, filepath.Join(root, "moved", "SKILL.md")))
+	assert.Error(t, err, "an original that cannot be set aside is not moved")
+	assert.False(t, exists(filepath.Join(root, "moved")), "the copy is taken back")
+	assert.Equal(t, "y", readFile(t, filepath.Join(lockedParent, "inner", "SKILL.md")), "the original is whole")
+
+	writeTree(t, root, map[string]string{"stuck/SKILL.md": "z", "stuck/scripts/run.sh": "echo"})
+	readOnly(t, filepath.Join(root, "stuck", "scripts"))
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, ".stuck.skillmgr-moved", "scripts"), 0o755) })
+	require.NoError(t, moveTreeStep{from: filepath.Join(root, "stuck"), to: filepath.Join(root, "unstuck"), rename: crossDevice}.apply(),
+		"an original that cannot be fully deleted once set aside does not undo a verified move")
+	assert.False(t, exists(filepath.Join(root, "stuck")))
+	assert.Equal(t, "z", readFile(t, filepath.Join(root, "unstuck", "SKILL.md")))
+	assert.Equal(t, "echo", readFile(t, filepath.Join(root, "unstuck", "scripts/run.sh")))
 
 	assert.Error(t, moveTreeStep{from: filepath.Join(root, "missing"), to: filepath.Join(root, "x"), rename: crossDevice}.apply())
 	assert.False(t, exists(filepath.Join(root, "x")))
