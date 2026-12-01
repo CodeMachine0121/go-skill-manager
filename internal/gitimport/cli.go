@@ -13,16 +13,20 @@ import (
 // NewUpdateCommand builds `skillmgr update [skill]`.
 func NewUpdateCommand(gitImport *GitImportUseCase, prompter *terminal.Prompter) *cobra.Command {
 	var overwrite, keep, dryRun bool
+	var skip []string
 	command := &cobra.Command{
 		Use:   "update [skill]",
 		Short: "Refresh skills imported from repositories",
-		Long: "Download the repositories skills were imported from again and refresh those skills, or only the named one.\n" +
-			"Skills you edited are kept, or you are asked at a terminal; --overwrite replaces them.\n" +
+		Long: "Clone the repositories skills were imported from again and refresh those skills, or only the named one.\n" +
+			"A plugin's folder is a clone of its repository: it gets the newer clone, and the skills the plugin added\n" +
+			"since are taken in and given to the assistants that have the plugin (--skip leaves some out).\n" +
+			"Skills you edited are kept, or you are asked at a terminal; --overwrite replaces them. A clone with\n" +
+			"commits of your own is left alone.\n" +
 			"Skills from a marketplace follow it: a plugin that moved or now points to another version is followed,\n" +
 			"one no longer listed is kept as it is.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(command *cobra.Command, arguments []string) error {
-			request := RefreshRequest{Policy: PolicyKeep, DryRun: dryRun}
+			request := RefreshRequest{Policy: PolicyKeep, Skip: skip, DryRun: dryRun}
 			if len(arguments) == 1 {
 				request.Skill = arguments[0]
 			}
@@ -57,6 +61,7 @@ func NewUpdateCommand(gitImport *GitImportUseCase, prompter *terminal.Prompter) 
 	command.Flags().BoolVar(&overwrite, "overwrite", false, "replace skills you edited with the repository's version")
 	command.Flags().BoolVar(&keep, "keep", false, "keep skills you edited without asking")
 	command.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change without changing anything")
+	command.Flags().StringSliceVar(&skip, "skip", nil, "skills new in their plugin to leave out")
 	return command
 }
 

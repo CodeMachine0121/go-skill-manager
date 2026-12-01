@@ -212,6 +212,52 @@ func TestScreen_UpdateAppliesTheChosenSources(t *testing.T) {
 	assert.Contains(t, afterwards, "1 update available · press U")
 }
 
+func TestScreen_UpdateTakesInTheSkillsARepositoryAdded(t *testing.T) {
+	s := newScreen(t, nil)
+	repositories := importSources(t, s)
+	commitFiles(t, repositories.tools, map[string]string{"skills/beta/SKILL.md": skillFile("beta"), "skills/gamma/SKILL.md": skillFile("gamma")})
+	s.press("r")
+
+	overview := s.view()
+	s.press("U")
+	list := s.view()
+	s.press("enter")
+	changes := s.view()
+	s.press("enter")
+	updated := s.view()
+
+	assert.Contains(t, overview, "1 update available · press U")
+	assert.Regexp(t, `\[x\] team/tools\s+update available`, list)
+	assert.Regexp(t, `beta\s+new · will be added`, changes)
+	assert.Regexp(t, `gamma\s+new · will be added`, changes)
+	assert.Contains(t, updated, "Added: beta, gamma")
+	assert.Equal(t, skillFile("gamma"), s.library("gamma"))
+	assert.Equal(t, filepath.Join(s.home, ".skills", "tools", "skills", "gamma"), s.skillPath("gamma"))
+	assert.DirExists(t, filepath.Join(s.home, ".skills", "tools", ".git"), "the plugin folder stays a git clone")
+}
+
+func TestScreen_UpdateLeavesOutANewSkill(t *testing.T) {
+	s := newScreen(t, nil)
+	repositories := importSources(t, s)
+	commitFiles(t, repositories.tools, map[string]string{"skills/beta/SKILL.md": skillFile("beta"), "skills/gamma/SKILL.md": skillFile("gamma")})
+	s.press("r")
+
+	s.press("U", "enter")
+	s.press("down", "down", "space")
+	changes := s.view()
+	s.press("enter")
+
+	assert.Regexp(t, `\[x\] beta\s+new · will be added`, changes)
+	assert.Regexp(t, `\[ \] gamma\s+new · left out`, changes)
+	assert.Contains(t, s.view(), "Added: beta")
+	assert.Equal(t, skillFile("beta"), s.library("beta"))
+	snapshot, err := s.deps.Library.Snapshot(context.Background())
+	require.NoError(t, err)
+	for _, librarySkill := range snapshot.Skills {
+		assert.NotEqual(t, "gamma", librarySkill.Name)
+	}
+}
+
 func TestScreen_UpdateTwoSourcesInOneConfirmation(t *testing.T) {
 	s := newScreen(t, nil)
 	repositories := importSources(t, s)

@@ -298,7 +298,7 @@ func TestLibraryUseCase_LoadFailure(t *testing.T) {
 	_, repairErr := useCase.Repair(ctx, RepairRequest{})
 	_, rebuildErr := useCase.Rebuild(ctx, RebuildRequest{})
 	_, snapshotErr := useCase.Snapshot(ctx)
-	_, sharedErr := useCase.ReplaceShared(ctx, SharedReplacementRequest{})
+	_, sharedErr := useCase.ReplacePluginFolder(ctx, PluginFolderReplacementRequest{})
 	_, regroupErr := useCase.Regroup(ctx, RegroupRequest{})
 	_, connectSkillsErr := useCase.ConnectSkills(ctx, SkillsConnectionRequest{})
 	_, disconnectSkillsErr := useCase.DisconnectSkills(ctx, SkillsDisconnectionRequest{})

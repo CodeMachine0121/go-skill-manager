@@ -70,8 +70,9 @@ func TestScreen_ImportAsksForAnotherPluginFolderName(t *testing.T) {
 	assert.Contains(t, asking, "the library already uses this folder name")
 	assert.Contains(t, empty, "Type a folder name first")
 	assert.Contains(t, back, "Link the imported skills to:")
-	assert.Contains(t, review, "copy the shared files of tools-bob")
+	assert.Contains(t, review, "clone tools-bob into")
 	assert.Equal(t, filepath.Join(s.home, ".skills", "tools-bob", "skills/hammer"), s.skillPath("hammer"))
+	assert.DirExists(t, filepath.Join(s.home, ".skills", "tools-bob", ".git"), "the plugin folder is a git clone")
 }
 
 func readFileAt(t *testing.T, path string) string {

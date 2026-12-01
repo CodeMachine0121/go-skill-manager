@@ -70,8 +70,12 @@ type ImportPreviewDto struct {
 	Skills     []ImportableDto
 	Commands   []ImportableDto
 	Excluded   []string
-	// Root is the downloaded folder the preview describes.
+	// Root is the folder of the clone the preview describes.
 	Root string
+	// Download is the repository's clone; Downloads every clone the preview reads from, its plugins' included.
+	// Import or Discard removes them.
+	Download  string
+	Downloads []string
 	// Bundles is a marketplace's plugin list; Skills and Commands stay empty until plugins are chosen.
 	Bundles []BundleChoiceDto
 	// Unreachable lists chosen plugins that could not be downloaded; Notices chosen plugins that offer nothing.
@@ -100,7 +104,9 @@ type RefreshRequest struct {
 	Policy  EditPolicy
 	// Overwrite names edited skills to replace with the repository's version whatever the policy.
 	Overwrite []string
-	DryRun    bool
+	// Skip names skills new in their plugin to leave out; they are not offered again.
+	Skip   []string
+	DryRun bool
 }
 
 // UpdateSourceDto is a group of imported skills the developer updates together: a marketplace plugin, or any

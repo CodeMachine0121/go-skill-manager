@@ -91,11 +91,13 @@ func movedAsidePath(folder string) string {
 }
 
 // copyTreeStep copies a folder into place, leaving out the folders in exclude (slash paths relative to from).
+// Version-control folders are copied only with history, which keeps a clone whole.
 type copyTreeStep struct {
 	from        string
 	to          string
 	description string
 	exclude     []string
+	history     bool
 }
 
 func (step copyTreeStep) apply() error {
@@ -106,7 +108,7 @@ func (step copyTreeStep) apply() error {
 	for _, folder := range step.exclude {
 		excluded[folder] = true
 	}
-	if err := copyTree(step.from, step.to, false, excluded); err != nil {
+	if err := copyTree(step.from, step.to, step.history, excluded); err != nil {
 		_ = os.RemoveAll(step.to)
 		return err
 	}
@@ -126,6 +128,43 @@ func (step copyTreeStep) describe() string {
 
 func (step copyTreeStep) journal() JournalStepRecord {
 	return JournalStepRecord{Kind: "copy", To: step.to, Existed: present(step.to)}
+}
+
+// overlayTreeStep lays a folder over one a change is putting together in staging, so the library's own version of a
+// skill or of shared files wins over the newer one it is replacing: replace clears what is at to first, otherwise
+// the files are laid over it. Folders in exclude (slash paths relative to from) and version-control folders are left
+// out. It only ever writes inside staging, which undoing the change removes as a whole, so it has nothing to undo.
+type overlayTreeStep struct {
+	from        string
+	to          string
+	description string
+	exclude     []string
+	replace     bool
+}
+
+func (step overlayTreeStep) apply() error {
+	if step.replace {
+		if err := removeAll(step.to); err != nil {
+			return err
+		}
+	}
+	excluded := map[string]bool{}
+	for _, folder := range step.exclude {
+		excluded[folder] = true
+	}
+	return copyTree(step.from, step.to, false, excluded)
+}
+
+func (step overlayTreeStep) undo() error {
+	return nil
+}
+
+func (step overlayTreeStep) describe() string {
+	return step.description
+}
+
+func (step overlayTreeStep) journal() JournalStepRecord {
+	return JournalStepRecord{Kind: "copy", To: step.to, Existed: true}
 }
 
 // writeFileStep writes a file, optionally creating the folder that holds it. A file that is a link is replaced by
@@ -399,17 +438,41 @@ func copyTree(from, to string, includeVersionControl bool, excluded map[string]b
 			return os.MkdirAll(destination, info.Mode().Perm()|0o700)
 		case info.Mode()&fs.ModeSymlink != 0:
 			target, _ := os.Readlink(path)
+			if err := clearFile(destination); err != nil {
+				return err
+			}
 			return os.Symlink(target, destination)
 		default:
 			content, err := os.ReadFile(path)
 			if err != nil {
 				return fmt.Errorf("read %s: %w", path, err)
 			}
+			if err := clearFile(destination); err != nil {
+				return err
+			}
 			return os.WriteFile(destination, content, info.Mode().Perm())
 		}
 	})
 	if err != nil {
 		return fmt.Errorf("copy %s to %s: %w", from, to, err)
+	}
+	return nil
+}
+
+// clearFile removes a file or link that a copy laid over an existing folder is about to replace, so the copy takes
+// the original's kind and permissions; a folder in the way is an error, as nothing that is not a file is replaced.
+func clearFile(path string) error {
+	info, err := os.Lstat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("read %s: %w", path, err)
+	case info.IsDir():
+		return fmt.Errorf("%s: %w", path, ErrPathExists)
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("replace %s: %w", path, err)
 	}
 	return nil
 }

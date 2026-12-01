@@ -49,7 +49,7 @@ func TestRegroupCommand_Failures(t *testing.T) {
 		env := newEnvironment(t)
 		heldAlone(t, env, "react-best-practices", fromCollection)
 		env.serves(t, "", commitOne, collection())
-		env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Run(func(args mock.Arguments) {
+		env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 			writeTree(t, args.String(3), collection())
 			require.NoError(t, os.Chmod(env.library, 0o555))
 		}).Return(commitOne, nil).Once()
@@ -59,4 +59,21 @@ func TestRegroupCommand_Failures(t *testing.T) {
 
 		assert.ErrorIs(t, err, hub.ErrChangeFailed)
 	})
+}
+
+func TestUpdateCommand_LeavesOutTheNewSkillsNamed(t *testing.T) {
+	env := newEnvironment(t)
+	importTwoClone(t, env)
+	env.servesClone(t, commitTwo, withAdded())
+	command := NewUpdateCommand(env.useCase, terminal.NewPrompter(context.Background(), strings.NewReader(""), new(bytes.Buffer), false))
+	output := new(bytes.Buffer)
+	command.SetOut(output)
+	command.SetArgs([]string{"--keep", "--skip", "brand-new"})
+
+	require.NoError(t, command.ExecuteContext(context.Background()))
+
+	assert.Contains(t, output.String(), "brand-new is new in agent-skills and was left out")
+	assert.Contains(t, output.String(), "second-new is new in agent-skills and was added")
+	assert.NotContains(t, env.saved(t).Skills, "brand-new")
+	assert.Contains(t, env.saved(t).Plugins["agent-skills"].Offered, "skills/brand-new", "a skill left out is not offered again")
 }

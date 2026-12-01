@@ -113,7 +113,10 @@ func (wizard importModel) press(ctx context.Context, key tea.KeyMsg, useCase *gi
 		}
 		wizard.waiting = "Downloading " + reference + "…"
 		wizard.input.Blur()
+		previous := wizard.preview
 		return wizard, func() tea.Msg {
+			// A repository downloaded earlier on this card is not imported from once another one is.
+			useCase.Discard(previous)
 			preview, err := useCase.Fetch(ctx, gitimport.FetchRequest{Reference: reference})
 			return fetchedMsg{preview: preview, err: err}
 		}

@@ -40,6 +40,19 @@ func (library *LibraryDomain) PluginPath(folder string) string {
 	return filepath.Join(library.root, folder)
 }
 
+// PluginRoot is where the plugin itself sits in plugin folder name: the folder, or a folder inside its clone.
+func (library *LibraryDomain) PluginRoot(folder string) string {
+	return filepath.Join(library.PluginPath(folder), filepath.FromSlash(library.plugins[folder].Root))
+}
+
+// KeepClone records that plugin folder name now holds a clone at commit, with the plugin at root inside it
+// offering skills at offered.
+func (library *LibraryDomain) KeepClone(folder, commit, root string, offered []string) {
+	record := library.plugins[folder]
+	record.Commit, record.Root, record.Offered = commit, root, offered
+	library.plugins[folder] = record
+}
+
 // Plugin returns plugin folder name's record.
 func (library *LibraryDomain) Plugin(folder string) (PluginRecord, bool) {
 	record, found := library.plugins[folder]

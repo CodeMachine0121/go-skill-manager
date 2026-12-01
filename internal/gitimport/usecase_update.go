@@ -53,7 +53,7 @@ func (useCase *GitImportUseCase) CheckSource(ctx context.Context, key string) (S
 			if check.Reason == "" {
 				check.Reason = item.Message
 			}
-		case StatusUpdated, StatusConflict:
+		case StatusUpdated, StatusConflict, StatusAdded:
 			check.Mark = MarkUpdateAvailable
 		}
 	}

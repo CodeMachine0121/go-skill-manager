@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 	"github.com/CodeMachine0121/go-skill-manager/internal/skill"
@@ -63,7 +65,7 @@ func (useCase *LibraryUseCase) Admit(ctx context.Context, request AdmitRequest) 
 	for _, admission := range placed {
 		report.Notes = append(report.Notes, library.MissingFilesNotes(admission.TargetName(), *admission.Plugin)...)
 	}
-	if !plan.Empty() {
+	if !plan.Empty() || len(rejections) < len(request.Skills) {
 		report, err = useCase.run(ctx, plan, report, library, previous, hashed)
 		if err != nil {
 			return report, err
@@ -260,7 +262,8 @@ func (useCase *LibraryUseCase) Replace(ctx context.Context, request ReplacementR
 	skillPath := library.SkillPath(request.Skill)
 	plan := &ChangePlanDomain{}
 	plan.Add(removeTreeStep{path: skillPath, trash: library.TrashPath(request.Skill), description: ""})
-	plan.Add(copyTreeStep{from: request.Source, to: skillPath, description: fmt.Sprintf("replace %s with %s", request.Skill, request.Source)})
+	plan.Add(copyTreeStep{from: request.Source, to: skillPath, history: request.History,
+		description: fmt.Sprintf("replace %s with %s", request.Skill, request.Source)})
 	if document.Name() != name.String() {
 		plan.Add(newWriteFileStep(filepath.Join(skillPath, skill.DocumentFileName), document.WithName(name).Bytes(), "", ""))
 	}
@@ -291,7 +294,11 @@ func (useCase *LibraryUseCase) Rebuild(ctx context.Context, request RebuildReque
 	}
 	plan := &ChangePlanDomain{}
 	report := ChangeReportDto{DryRun: request.DryRun}
-	useCase.planRebuild(library, plan, &report, request.Skill, record)
+	command := request.CommandPath
+	if command == "" {
+		command = record.Origin.Path
+	}
+	useCase.planRebuild(library, plan, &report, request.Skill, record, command)
 	rebuilt, _ := library.Skill(request.Skill)
 	origin := rebuilt.Origin
 	origin.Commit = request.Commit
@@ -327,7 +334,8 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 	if !request.DryRun {
 		// What a finished change still had in the trash or staging, when it was stopped before tidying up, is
 		// nothing anyone needs any more.
-		for _, leftover := range []string{"trash", "staging"} {
+		// Downloads only live while an import or update uses them; "cache" is where earlier versions kept them.
+		for _, leftover := range []string{"trash", "staging", "downloads", "cache"} {
 			if err := removeAll(filepath.Join(useCase.root, MetadataDirectory, leftover)); err != nil {
 				report.Notes = append(report.Notes, err.Error())
 			}
@@ -367,7 +375,7 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 		// A skill made from a repository's slash command is brought up to date by update, from a fresh download;
 		// the download it was read from may be one an update check has since replaced.
 		if Kind(record.Kind) == KindGenerated && record.Origin.Repository == "" {
-			changed = useCase.planRebuild(library, plan, &report, name, record) || changed
+			changed = useCase.planRebuild(library, plan, &report, name, record, record.Origin.Path) || changed
 		}
 	}
 	for _, connection := range library.Connections() {
@@ -399,9 +407,11 @@ func (useCase *LibraryUseCase) Repair(ctx context.Context, request RepairRequest
 	return useCase.run(ctx, plan, report, library, previous, hashedVo{})
 }
 
-// ReplaceShared replaces a plugin folder's shared files with those of a newer version of the plugin, keeping the
-// folder's skills where they are.
-func (useCase *LibraryUseCase) ReplaceShared(ctx context.Context, request SharedReplacementRequest) (ChangeReportDto, error) {
+// ReplacePluginFolder puts a newer clone of a plugin folder's repository in the folder's place. The skills and
+// shared files the developer keeps are laid over the new clone, where git shows them as their own changes; every
+// connection follows a skill whose place in the folder moved; and the skills the plugin added are taken in and given
+// to every assistant the plugin is given to. The old folder goes only once the new one is whole.
+func (useCase *LibraryUseCase) ReplacePluginFolder(ctx context.Context, request PluginFolderReplacementRequest) (ChangeReportDto, error) {
 	release, err := useCase.lock.Acquire(ctx)
 	if err != nil {
 		return ChangeReportDto{}, err
@@ -411,22 +421,120 @@ func (useCase *LibraryUseCase) ReplaceShared(ctx context.Context, request Shared
 	if err != nil {
 		return ChangeReportDto{}, err
 	}
-	if _, found := library.Plugin(request.Folder); !found {
-		return ChangeReportDto{}, fmt.Errorf("%s: %w", request.Folder, ErrNotPluginFolder)
+	folder := request.Folder
+	plugin, found := library.Plugin(folder)
+	if !found {
+		return ChangeReportDto{}, fmt.Errorf("%s: %w", folder, ErrNotPluginFolder)
 	}
-	pluginPath := library.PluginPath(request.Folder)
-	staging := library.StagingPath(request.Folder)
+	report := ChangeReportDto{DryRun: request.DryRun}
+	pluginPath := library.PluginPath(folder)
+	staging := library.StagingPath(folder)
 	plan := &ChangePlanDomain{}
-	plan.Add(copyTreeStep{from: request.Root, to: staging, exclude: request.SkillFolders,
-		description: fmt.Sprintf("update the shared files of %s from %s", request.Folder, request.Root)})
-	for _, name := range library.SkillsIn(request.Folder) {
-		record, _ := library.Skill(name)
-		plan.Add(moveTreeStep{from: library.SkillPath(name), to: filepath.Join(staging, filepath.FromSlash(record.Place))})
+	plan.Add(copyTreeStep{from: request.Clone, to: staging, history: true,
+		description: fmt.Sprintf("put a newer clone of %s in %s", folder, pluginPath)})
+	// A folder copied by an earlier version holds the plugin itself; in the clone the plugin sits at its root.
+	offset := ""
+	if plugin.Commit == "" {
+		offset = request.PluginRoot
 	}
-	plan.Add(removeTreeStep{path: pluginPath, trash: library.TrashPath(request.Folder)})
+	given := []provider.Assistant{}
+	for _, assistant := range useCase.catalog.Assistants() {
+		if library.GivenTo(folder, assistant) {
+			given = append(given, assistant)
+		}
+	}
+	oldPaths := map[string]string{}
+	oldPlaces := []string{}
+	for _, name := range library.SkillsIn(folder) {
+		record, _ := library.Skill(name)
+		oldPaths[name] = library.SkillPath(name)
+		oldPlaces = append(oldPlaces, record.Place)
+	}
+	hashed := hashedVo{sources: map[string]string{folder: filepath.Join(request.Clone, filepath.FromSlash(request.PluginRoot))}}
+	if request.KeepShared {
+		plan.Add(overlayTreeStep{from: pluginPath, to: filepath.Join(staging, filepath.FromSlash(offset)), exclude: oldPlaces,
+			description: fmt.Sprintf("keep your edits to the shared files of %s", folder)})
+	} else {
+		hashed.plugins = append(hashed.plugins, folder)
+	}
+	placed := map[string]PluginFolderSkillVo{}
+	for _, skillVo := range request.Skills {
+		placed[skillVo.Name] = skillVo
+	}
+	// A skill taken from the clone states its library name, as a skill copied in does; written once it is in place.
+	named := []writeFileStep{}
+	for _, name := range library.SkillsIn(folder) {
+		record, _ := library.Skill(name)
+		skillVo, listed := placed[name]
+		if !listed {
+			skillVo = PluginFolderSkillVo{Name: name, Place: path.Join(offset, record.Place), Keep: true}
+		}
+		if !filepath.IsLocal(filepath.FromSlash(skillVo.Place)) {
+			return ChangeReportDto{}, fmt.Errorf("%q: %w", skillVo.Place, ErrInvalidPluginFolder)
+		}
+		if skillVo.Keep {
+			plan.Add(overlayTreeStep{from: oldPaths[name], to: filepath.Join(staging, filepath.FromSlash(skillVo.Place)), replace: true,
+				description: fmt.Sprintf("keep your version of %s", name)})
+		} else {
+			skillName, document, err := useCase.validatedDocument(
+				skill.NewFolderDomain(filepath.Join(request.Clone, filepath.FromSlash(skillVo.Place))).Document, name)
+			if err != nil {
+				return ChangeReportDto{}, err
+			}
+			if document.Name() != name {
+				documentPath := filepath.Join(pluginPath, filepath.FromSlash(skillVo.Place), skill.DocumentFileName)
+				named = append(named, newWriteFileStep(documentPath, document.WithName(skillName).Bytes(), "", ""))
+			}
+			library.SetOrigin(name, skillVo.Origin.ToRecord())
+			hashed.skills = append(hashed.skills, name)
+		}
+		library.PlaceSkill(name, folder, skillVo.Place)
+	}
+	plan.Add(removeTreeStep{path: pluginPath, trash: library.TrashPath(folder)})
 	plan.Add(moveTreeStep{from: staging, to: pluginPath})
-	return useCase.run(ctx, plan, ChangeReportDto{DryRun: request.DryRun}, library, previous,
-		hashedVo{plugins: []string{request.Folder}, sources: map[string]string{request.Folder: request.Root}})
+	for _, step := range named {
+		plan.Add(step)
+	}
+	for name, oldPath := range oldPaths {
+		newPath := library.SkillPath(name)
+		if newPath == oldPath {
+			continue
+		}
+		for _, connection := range library.ConnectionsOf(name) {
+			if !pointsTo(connection.Path, oldPath) {
+				continue
+			}
+			plan.Add(newRemoveSymlinkStep(connection.Path, ""))
+			plan.Add(createSymlinkStep{path: connection.Path, target: newPath, description: fmt.Sprintf("reconnect %s: %s → %s",
+				provider.Assistant(connection.Assistant).DisplayName(), connection.Path, newPath)})
+		}
+	}
+	library.KeepClone(folder, request.Commit, request.PluginRoot, request.Offered)
+	for _, skillVo := range request.New {
+		if !filepath.IsLocal(filepath.FromSlash(skillVo.Place)) {
+			return ChangeReportDto{}, fmt.Errorf("%q: %w", skillVo.Place, ErrInvalidPluginFolder)
+		}
+		name, document, err := useCase.validatedDocument(skill.NewFolderDomain(filepath.Join(request.Clone, filepath.FromSlash(skillVo.Place))).Document, skillVo.Name)
+		if err == nil && library.Has(name.String()) {
+			err = fmt.Errorf("%s: %w", name, ErrSkillExists)
+		}
+		if err != nil {
+			report.Skipped = append(report.Skipped, SkippedDto{Subject: skillVo.Name, Reason: err.Error()})
+			continue
+		}
+		library.AddSkill(name.String(), SkillRecord{Kind: string(KindOwned), Origin: skillVo.Origin.ToRecord(), Plugin: folder, Place: skillVo.Place})
+		hashed.skills = append(hashed.skills, name.String())
+		skillPath := library.SkillPath(name.String())
+		if document.Name() != name.String() {
+			documentPath := filepath.Join(skillPath, skill.DocumentFileName)
+			plan.Add(newWriteFileStep(documentPath, document.WithName(name).Bytes(), "", fmt.Sprintf("state the name %q in %s", name, documentPath)))
+		}
+		report.Notes = append(report.Notes, fmt.Sprintf("took in %s, new in %s", name, folder))
+		for _, assistant := range given {
+			useCase.planConnection(library, plan, &report, name.String(), KindOwned, document, assistant)
+		}
+	}
+	return useCase.run(ctx, plan, report, library, previous, hashed)
 }
 
 // Regroup moves an owned skill held alone into its plugin folder, with the plugin's shared files, and points every
@@ -460,9 +568,18 @@ func (useCase *LibraryUseCase) Regroup(ctx context.Context, request RegroupReque
 	plan := &ChangePlanDomain{}
 	plan.Add(moveTreeStep{from: oldPath, to: aside})
 	hashed := hashedVo{}
+	existing, existed := library.Plugin(placement.Folder)
 	planPluginFolder(library, plan, &hashed, placement)
-	library.PlaceSkill(request.Skill, placement.Folder, placement.Place)
+	place := placement.Place
+	if existed {
+		place = placedIn(existing, placement)
+	}
+	library.PlaceSkill(request.Skill, placement.Folder, place)
 	newPath := library.SkillPath(request.Skill)
+	// A clone brings the repository's version of the skill; the library's own version, edits and all, takes its place.
+	if _, err := os.Lstat(newPath); placement.Clone && (slices.Contains(hashed.plugins, placement.Folder) || (existing.Commit != "" && err == nil)) {
+		plan.Add(removeTreeStep{path: newPath, trash: library.TrashPath(request.Skill)})
+	}
 	plan.Add(moveTreeStep{from: aside, to: newPath, description: fmt.Sprintf("move %s from %s to %s", request.Skill, oldPath, newPath)})
 	for _, connection := range library.ConnectionsOf(request.Skill) {
 		if !pointsTo(connection.Path, oldPath) {
@@ -508,7 +625,7 @@ func (useCase *LibraryUseCase) Snapshot(ctx context.Context) (LibrarySnapshotDto
 		plugin, _ := library.Plugin(folder)
 		snapshot.Plugins = append(snapshot.Plugins, PluginFolderDto{
 			Name: folder, Path: library.PluginPath(folder), Source: plugin.Source, ContentHash: plugin.ContentHash, Skills: library.SkillsIn(folder),
-			AutomaticActions: statuses[folder],
+			AutomaticActions: statuses[folder], Commit: plugin.Commit, Root: plugin.Root, Offered: plugin.Offered,
 		})
 	}
 	return snapshot, nil
@@ -528,6 +645,8 @@ func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *Chang
 		return false, fmt.Errorf("%s: %w", name, ErrSkillExists)
 	}
 	placement := admission.Plugin
+	// A clone that is nothing but the skill is the skill's own folder, history included.
+	history := placement != nil && placement.Clone && placement.KeepsAlone() && admission.Placement == PlacementCopy
 	if placement != nil && (placement.KeepsAlone() || admission.Placement != PlacementCopy) {
 		placement = nil
 	}
@@ -544,9 +663,22 @@ func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *Chang
 	if admission.Placement == PlacementLink && document.HasStatedName() && document.Name() != name.String() {
 		return false, fmt.Errorf("%s (states %q): %w", name, document.Name(), ErrLinkedNameMismatch)
 	}
+	// A skill whose clone the plugin folder is, or already holds, comes with it.
+	broughtByClone := false
 	if placement != nil {
+		existing, existed := library.Plugin(placement.Folder)
 		planPluginFolder(library, plan, hashed, *placement)
-		library.AddSkill(name.String(), SkillRecord{Plugin: placement.Folder, Place: placement.Place})
+		place := placement.Place
+		if existed {
+			place = placedIn(existing, *placement)
+		}
+		library.AddSkill(name.String(), SkillRecord{Plugin: placement.Folder, Place: place})
+		created := slices.Contains(hashed.plugins, placement.Folder)
+		_, statErr := os.Lstat(library.SkillPath(name.String()))
+		broughtByClone = placement.Clone && (created || (existing.Commit != "" && statErr == nil))
+		placed := *placement
+		placed.Place = place
+		placement = &placed
 	}
 	skillPath := library.SkillPath(name.String())
 	documentPath := filepath.Join(skillPath, skill.DocumentFileName)
@@ -555,7 +687,10 @@ func (useCase *LibraryUseCase) planAdmission(library *LibraryDomain, plan *Chang
 	case PlacementMove:
 		plan.Add(moveTreeStep{from: admission.Source, to: skillPath, description: fmt.Sprintf("move %s into the library as %s", admission.Source, skillPath)})
 	case PlacementCopy:
-		plan.Add(copyTreeStep{from: admission.Source, to: skillPath, description: fmt.Sprintf("copy %s into the library as %s", admission.Source, skillPath)})
+		if !broughtByClone {
+			plan.Add(copyTreeStep{from: admission.Source, to: skillPath, history: history,
+				description: fmt.Sprintf("copy %s into the library as %s", admission.Source, skillPath)})
+		}
 	case PlacementLink:
 		kind = KindLinked
 		plan.Add(createSymlinkStep{path: skillPath, target: admission.Source, description: fmt.Sprintf("link %s into the library from %s", name, admission.Source)})
@@ -722,10 +857,12 @@ func (useCase *LibraryUseCase) planDisconnections(library *LibraryDomain, plan *
 	return forgotten, nil
 }
 
-func (useCase *LibraryUseCase) planRebuild(library *LibraryDomain, plan *ChangePlanDomain, report *ChangeReportDto, name string, record SkillRecord) bool {
-	command, err := skill.NewCommandFileDomain(record.Origin.Path)
+// planRebuild plans regenerating generated skill name from the slash command at path.
+func (useCase *LibraryUseCase) planRebuild(library *LibraryDomain, plan *ChangePlanDomain, report *ChangeReportDto, name string,
+	record SkillRecord, path string) bool {
+	command, err := skill.NewCommandFileDomain(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		report.Notes = append(report.Notes, fmt.Sprintf("%s: its slash command %s can no longer be read", name, record.Origin.Path))
+		report.Notes = append(report.Notes, fmt.Sprintf("%s: its slash command %s can no longer be read", name, path))
 		return false
 	}
 	if err != nil {
@@ -742,7 +879,7 @@ func (useCase *LibraryUseCase) planRebuild(library *LibraryDomain, plan *ChangeP
 	}
 	skillName, _ := skill.NewNameVo(name)
 	plan.Add(newWriteFileStep(filepath.Join(library.SkillPath(name), skill.DocumentFileName), document.WithName(skillName).Bytes(), "",
-		fmt.Sprintf("rebuild %s from %s", name, record.Origin.Path)))
+		fmt.Sprintf("rebuild %s from %s", name, path)))
 	origin := record.Origin
 	origin.SourceHash = command.Fingerprint()
 	library.SetOrigin(name, origin)
@@ -805,20 +942,45 @@ func (useCase *LibraryUseCase) run(ctx context.Context, plan *ChangePlanDomain, 
 	return report, nil
 }
 
-// planPluginFolder plans a new plugin folder holding the plugin's shared files, unless the library has it already.
+// planPluginFolder plans a new plugin folder, unless the library has it already: a clone is copied whole, history
+// included; any other plugin brings its shared files only.
 func planPluginFolder(library *LibraryDomain, plan *ChangePlanDomain, hashed *hashedVo, placement PluginPlacementVo) {
 	if _, found := library.Plugin(placement.Folder); found {
 		return
 	}
 	pluginPath := library.PluginPath(placement.Folder)
-	plan.Add(copyTreeStep{from: placement.Root, to: pluginPath, exclude: placement.SkillFolders,
-		description: fmt.Sprintf("copy the shared files of %s into %s", placement.Folder, pluginPath)})
+	root := placement.Root
+	if placement.Clone {
+		plan.Add(copyTreeStep{from: placement.Root, to: pluginPath, history: true,
+			description: fmt.Sprintf("clone %s into %s", placement.Folder, pluginPath)})
+		root = filepath.Join(placement.Root, filepath.FromSlash(placement.PluginRoot))
+	} else {
+		plan.Add(copyTreeStep{from: placement.Root, to: pluginPath, exclude: placement.SkillFolders,
+			description: fmt.Sprintf("copy the shared files of %s into %s", placement.Folder, pluginPath)})
+	}
 	library.AddPlugin(placement.Folder, PluginRecord{Source: placement.Source})
+	if placement.Clone {
+		library.KeepClone(placement.Folder, placement.Commit, placement.PluginRoot, placement.Offered)
+	}
 	hashed.plugins = append(hashed.plugins, placement.Folder)
 	if hashed.sources == nil {
 		hashed.sources = map[string]string{}
 	}
-	hashed.sources[placement.Folder] = placement.Root
+	hashed.sources[placement.Folder] = root
+}
+
+// placedIn is where placement keeps its skill in the library's plugin folder record: a folder copied by an earlier
+// version holds the plugin itself, not its whole clone, so a place inside a clone is read from the plugin's own
+// folder there.
+func placedIn(record PluginRecord, placement PluginPlacementVo) string {
+	if !placement.Clone || record.Commit != "" || placement.PluginRoot == "" {
+		return placement.Place
+	}
+	place, err := filepath.Rel(filepath.FromSlash(placement.PluginRoot), filepath.FromSlash(placement.Place))
+	if err != nil {
+		return placement.Place
+	}
+	return filepath.ToSlash(place)
 }
 
 func pointsTo(path, target string) bool {

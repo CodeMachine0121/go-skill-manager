@@ -3,9 +3,9 @@ package gitimport
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,7 +54,7 @@ func TestGitImportUseCase_ImportChosenSkillsFromACollection(t *testing.T) {
 		names = append(names, importable.Name)
 	}
 	assert.Contains(t, names, "unnamed-folder")
-	assert.Len(t, report.Changes, 5, "the shared files, then two skills each copied and connected")
+	assert.Len(t, report.Changes, 3, "the clone, then two skills each connected")
 	record := env.saved(t)
 	assert.Len(t, record.Skills, 2)
 	origin := record.Skills["react-best-practices"].Origin
@@ -62,7 +62,41 @@ func TestGitImportUseCase_ImportChosenSkillsFromACollection(t *testing.T) {
 	assert.Equal(t, hub.OriginRecord{Type: "repository", Repository: repositoryURL, Subpath: "skills/react-best-practices", Commit: commitOne, ContentHash: origin.ContentHash}, origin)
 	assert.Equal(t, filepath.Join(env.library, "agent-skills", "skills/react-best-practices"), linkTargetOf(t, filepath.Join(env.home, ".claude/skills/react-best-practices")))
 	assert.Equal(t, "x", readFile(t, filepath.Join(env.library, "agent-skills", "README.md")))
-	assert.False(t, exists(filepath.Join(env.library, "agent-skills", "skills/composition-patterns")))
+	assert.True(t, exists(filepath.Join(env.library, "agent-skills", "skills/composition-patterns")), "the clone is kept whole")
+	assert.Equal(t, hub.PluginRecord{Source: "repository " + repositoryURL + "##", Commit: commitOne, ContentHash: record.Plugins["agent-skills"].ContentHash,
+		Offered: []string{"skills/composition-patterns", "skills/deploy-to-vercel", "skills/react-best-practices", "skills/unnamed-folder",
+			"skills/vercel-cli", "skills/web-design-guidelines"}}, record.Plugins["agent-skills"])
+	assert.False(t, exists(preview.Download), "the clone the preview was read from is gone")
+}
+
+func TestGitImportUseCase_ImportKeepsTheRepositorysHistory(t *testing.T) {
+	env := newEnvironment(t)
+	env.servesClone(t, commitOne, collection())
+	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+	require.NoError(t, err)
+
+	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"vercel-cli"}})
+
+	require.NoError(t, err)
+	assert.Equal(t, "ref: "+commitOne, readFile(t, filepath.Join(env.library, "agent-skills", ".git", "HEAD")))
+	env.git.AssertCalled(t, "Clone", mock.Anything, repositoryURL, "", mock.Anything, true)
+	entries, _ := os.ReadDir(filepath.Join(env.library, hub.MetadataDirectory, "downloads"))
+	assert.Empty(t, entries, "no clone is kept outside the library's folders")
+}
+
+func TestGitImportUseCase_DiscardRemovesTheClones(t *testing.T) {
+	env := newEnvironment(t)
+	env.serves(t, "", commitOne, collection())
+	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+	require.NoError(t, err)
+	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, DryRun: true})
+	require.NoError(t, err)
+	require.True(t, exists(preview.Download), "a preview of the import keeps the clone for the import")
+
+	env.useCase.Discard(preview)
+
+	assert.False(t, exists(preview.Download))
+	assert.Empty(t, env.saved(t).Skills)
 }
 
 func TestGitImportUseCase_WebAddressNarrowsToBranchAndFolder(t *testing.T) {
@@ -159,7 +193,7 @@ func TestGitImportUseCase_FetchFailures(t *testing.T) {
 			name:      "an unreachable repository",
 			reference: "vercel-labs/agent-skills",
 			arrange: func(t *testing.T, env environment) {
-				env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Run(func(args mock.Arguments) {
+				env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 					writeTree(t, args.String(3), map[string]string{"partial": "x"})
 				}).Return("", ErrRepositoryUnreachable)
 			},
@@ -188,7 +222,7 @@ func TestGitImportUseCase_FetchFailures(t *testing.T) {
 				assert.ErrorContains(t, err, "looked for: SKILL.md at the top level")
 				assert.ErrorContains(t, err, "assistant bundle manifests")
 			}
-			assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills")))
+			assert.Empty(t, env.downloadsLeft(t))
 			assert.False(t, exists(filepath.Join(env.library, "react-best-practices")))
 		})
 	}
@@ -196,14 +230,14 @@ func TestGitImportUseCase_FetchFailures(t *testing.T) {
 
 func TestGitImportUseCase_FetchOfAnUnreadableRepository(t *testing.T) {
 	env := newEnvironment(t)
-	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Run(func(args mock.Arguments) {
+	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		writeTree(t, args.String(3), map[string]string{"plugin.json": `{"name":"b"}`, "commands/bad.md": "---\nname: [x\n---\n"})
 	}).Return(commitOne, nil)
 
 	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
 
 	assert.ErrorIs(t, err, skill.ErrInvalidDocument)
-	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills")))
+	assert.Empty(t, env.downloadsLeft(t))
 }
 
 func TestGitImportUseCase_ImportOfABrokenCommand(t *testing.T) {
@@ -283,7 +317,8 @@ func TestGitImportUseCase_Refresh(t *testing.T) {
 			report, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: testCase.policy})
 
 			require.NoError(t, err)
-			require.Len(t, report.Items, 1)
+			require.NotEmpty(t, report.Items)
+			assert.Equal(t, "react-best-practices", report.Items[0].Skill)
 			assert.Equal(t, testCase.expectedStatus, report.Items[0].Status)
 			assert.Equal(t, testCase.expectedMessage, report.Items[0].Message)
 			assert.Equal(t, testCase.expectedChanged, report.Items[0].ChangedFiles)
@@ -306,7 +341,7 @@ func TestGitImportUseCase_RefreshUpdatesTheRecordedCommit(t *testing.T) {
 func TestGitImportUseCase_RefreshFailures(t *testing.T) {
 	env := newEnvironment(t)
 	importOne(t, env, collection())
-	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Return("", errors.New("network down")).Once()
+	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything, mock.Anything).Return("", errors.New("network down")).Once()
 
 	unreachable, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 	_, notImportedErr := env.useCase.Refresh(context.Background(), RefreshRequest{Skill: "other"})
@@ -337,7 +372,10 @@ func TestGitImportUseCase_RefreshOfAnUnrecognisedRepositoryAddress(t *testing.T)
 	_, err := env.hub.Admit(context.Background(), hub.AdmitRequest{Skills: []hub.AdmissionVo{{Name: "odd", Source: source, Placement: hub.PlacementCopy,
 		Origin: hub.OriginVo{Type: hub.OriginRepository, Repository: "/srv/odd repo", Commit: commitOne}}}})
 	require.NoError(t, err)
-	env.git.On("Clone", mock.Anything, "/srv/odd repo", "", filepath.Join(env.cache, fmt.Sprintf("repository__odd repo.download-%d", os.Getpid()))).Run(func(args mock.Arguments) {
+	env.git.On("Clone", mock.Anything, "/srv/odd repo", "",
+		mock.MatchedBy(func(destination string) bool {
+			return strings.HasPrefix(filepath.Base(destination), "repository__odd repo-")
+		}), mock.Anything).Run(func(args mock.Arguments) {
 		writeTree(t, args.String(3), map[string]string{"README.md": "x"})
 	}).Return(commitOne, nil).Once()
 
@@ -362,17 +400,13 @@ func TestGitImportUseCase_RefreshErrors(t *testing.T) {
 	assert.Error(t, hashErr)
 }
 
-func TestGitImportUseCase_ClearingALeftoverDownloadFails(t *testing.T) {
+func TestGitImportUseCase_ADownloadFolderThatCannotBeMadeFails(t *testing.T) {
 	env := newEnvironment(t)
-	leftover := fmt.Sprintf("vercel-labs__agent-skills.download-%d", os.Getpid())
-	writeTree(t, env.cache, map[string]string{leftover + "/locked/file": "x"})
-	locked := filepath.Join(env.cache, leftover, "locked")
-	require.NoError(t, os.Chmod(locked, 0o555))
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	writeTree(t, filepath.Join(env.library, hub.MetadataDirectory), map[string]string{"downloads": "not a folder"})
 
 	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
 
-	assert.ErrorContains(t, err, "clear")
+	assert.ErrorContains(t, err, "create")
 }
 
 func linkTargetOf(t *testing.T, path string) string {
@@ -402,7 +436,7 @@ func TestGitImportUseCase_RefreshStopsWhenUpstreamCannotBeCompared(t *testing.T)
 	env := newEnvironment(t)
 	importOne(t, env, collection())
 	require.NoError(t, os.WriteFile(filepath.Join(env.skillPath(t, "react-best-practices"), "SKILL.md"), []byte("edited\n"), 0o644))
-	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Run(func(args mock.Arguments) {
+	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		destination := args.String(3)
 		writeTree(t, destination, map[string]string{"skills/react-best-practices/SKILL.md": "new", "skills/react-best-practices/locked.md": "x"})
 		locked := filepath.Join(destination, "skills/react-best-practices/locked.md")
@@ -447,46 +481,81 @@ func TestGitImportUseCase_RefreshRebuildsSkillsMadeFromSlashCommands(t *testing.
 	assert.Equal(t, commitTwo, env.saved(t).Skills["sdd-skills--review"].Origin.Commit)
 }
 
-func TestGitImportUseCase_RefreshMovesASkillMadeFromACommandOutOfALegacyDownload(t *testing.T) {
-	env := newEnvironment(t)
-	env.serves(t, "v1", commitOne, bundleRepository("---\ndescription: Review\n---\nLook.\n"))
-	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills", Ref: "v1"})
-	require.NoError(t, err)
-	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
-	require.NoError(t, err)
-	current := filepath.Join(env.cache, "vercel-labs__agent-skills@v1")
-	legacy := filepath.Join(env.cache, "vercel-labs__agent-skills")
-	require.NoError(t, os.Rename(current, legacy))
-	record := env.saved(t)
-	generated := record.Skills["sdd-skills--review"]
-	generated.Origin.Path = filepath.Join(legacy, "commands/review.md")
-	record.Skills["sdd-skills--review"] = generated
-	require.NoError(t, env.registry.Save(context.Background(), record))
-	env.serves(t, "v1", commitTwo, bundleRepository("---\ndescription: Review carefully\n---\nLook.\n"))
+func TestGitImportUseCase_RefreshFollowsASkillMadeFromACommandAnEarlierVersionKeptInItsCache(t *testing.T) {
+	for _, testCase := range []struct {
+		name  string
+		ref   string
+		cache string
+	}{
+		{name: "in the cache folder named after the repository and ref", ref: "v1", cache: "vercel-labs__agent-skills@v1"},
+		{name: "in the cache folder named after the repository alone", ref: "v1", cache: "vercel-labs__agent-skills"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			env := newEnvironment(t)
+			env.serves(t, testCase.ref, commitOne, bundleRepository("---\ndescription: Review\n---\nLook.\n"))
+			preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills", Ref: testCase.ref})
+			require.NoError(t, err)
+			_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
+			require.NoError(t, err)
+			record := env.saved(t)
+			generated := record.Skills["sdd-skills--review"]
+			generated.Origin.Path = filepath.Join(env.library, hub.MetadataDirectory, "cache", testCase.cache, "commands/review.md")
+			generated.Origin.Subpath = ""
+			record.Skills["sdd-skills--review"] = generated
+			require.NoError(t, env.registry.Save(context.Background(), record))
+			env.serves(t, testCase.ref, commitTwo, bundleRepository("---\ndescription: Review carefully\n---\nLook.\n"))
 
-	report, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
+			report, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 
-	require.NoError(t, err)
-	assert.Equal(t, StatusUpdated, itemOf(report, "sdd-skills--review").Status)
-	assert.Equal(t, filepath.Join(current, "commands/review.md"), env.saved(t).Skills["sdd-skills--review"].Origin.Path)
-	assert.Contains(t, readFile(t, filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")), "Review carefully")
+			require.NoError(t, err)
+			assert.Equal(t, StatusUpdated, itemOf(report, "sdd-skills--review").Status)
+			origin := env.saved(t).Skills["sdd-skills--review"].Origin
+			assert.Empty(t, origin.Path)
+			assert.Equal(t, "commands/review.md", origin.Subpath)
+			assert.Contains(t, readFile(t, filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")), "Review carefully")
+		})
+	}
+	t.Run("an unchanged command only records where it sits in the repository", func(t *testing.T) {
+		env := newEnvironment(t)
+		env.serves(t, "", commitOne, bundleRepository("---\ndescription: Review\n---\nLook.\n"))
+		preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
+		require.NoError(t, err)
+		_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
+		require.NoError(t, err)
+		record := env.saved(t)
+		generated := record.Skills["sdd-skills--review"]
+		generated.Origin.Path = filepath.Join(env.library, hub.MetadataDirectory, "cache", "vercel-labs__agent-skills", "commands/review.md")
+		generated.Origin.Subpath = ""
+		record.Skills["sdd-skills--review"] = generated
+		require.NoError(t, env.registry.Save(context.Background(), record))
+		env.serves(t, "", commitTwo, bundleRepository("---\ndescription: Review\n---\nLook.\n"))
+
+		report, err := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
+
+		require.NoError(t, err)
+		assert.Equal(t, StatusUpToDate, itemOf(report, "sdd-skills--review").Status)
+		origin := env.saved(t).Skills["sdd-skills--review"].Origin
+		assert.Empty(t, origin.Path)
+		assert.Equal(t, "commands/review.md", origin.Subpath)
+		assert.Equal(t, commitOne, origin.Commit)
+	})
 }
 
-func TestGitImportUseCase_SyncLeavesSkillsMadeFromARepositorysCommandsToUpdate(t *testing.T) {
+func TestGitImportUseCase_ASkillMadeFromARepositorysCommandRecordsWhereTheCommandSits(t *testing.T) {
 	env := newEnvironment(t)
 	env.serves(t, "", commitOne, bundleRepository("---\ndescription: Review\n---\nLook.\n"))
 	preview, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
 	require.NoError(t, err)
+
 	_, err = env.useCase.Import(context.Background(), ImportRequest{Preview: preview, Names: []string{"sdd-skills--review"}})
-	require.NoError(t, err)
-	writeTree(t, filepath.Join(env.cache, "vercel-labs__agent-skills"), map[string]string{
-		"commands/review.md": "---\ndescription: Review from a newer download an update check made\n---\nLook.\n"})
-
-	_, err = env.hub.Repair(context.Background(), hub.RepairRequest{})
 
 	require.NoError(t, err)
-	assert.NotContains(t, readFile(t, filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")), "newer download")
-	assert.Equal(t, commitOne, env.saved(t).Skills["sdd-skills--review"].Origin.Commit)
+	origin := env.saved(t).Skills["sdd-skills--review"].Origin
+	assert.Empty(t, origin.Path, "the clone it was read from is gone")
+	assert.Equal(t, "commands/review.md", origin.Subpath)
+	repaired, err := env.hub.Repair(context.Background(), hub.RepairRequest{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Everything is in order"}, repaired.Notes)
 }
 
 func TestGitImportUseCase_RefreshOfAGeneratedSkillWhoseCommandIsGone(t *testing.T) {
@@ -505,21 +574,16 @@ func TestGitImportUseCase_RefreshOfAGeneratedSkillWhoseCommandIsGone(t *testing.
 	assert.True(t, exists(filepath.Join(env.skillPath(t, "sdd-skills--review"), "SKILL.md")))
 }
 
-func TestGitImportUseCase_AFailedDownloadKeepsThePreviousOne(t *testing.T) {
+func TestGitImportUseCase_AFailedCloneLeavesNothingBehind(t *testing.T) {
 	env := newEnvironment(t)
-	env.serves(t, "", commitOne, bundleRepository("Look.\n"))
-	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
-	require.NoError(t, err)
-	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Run(func(args mock.Arguments) {
+	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		writeTree(t, args.String(3), map[string]string{"partial": "x"})
 	}).Return("", ErrRepositoryUnreachable).Once()
 
 	_, fetchErr := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
 
 	assert.ErrorIs(t, fetchErr, ErrRepositoryUnreachable)
-	assert.True(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills/commands/review.md")))
-	downloads, _ := filepath.Glob(filepath.Join(env.cache, "vercel-labs__agent-skills.download*"))
-	assert.Empty(t, downloads)
+	assert.Empty(t, env.downloadsLeft(t))
 }
 
 func TestGitImportUseCase_RefreshOfAGeneratedSkillThatCannotBeRebuilt(t *testing.T) {
@@ -537,47 +601,4 @@ func TestGitImportUseCase_RefreshOfAGeneratedSkillThatCannotBeRebuilt(t *testing
 	_, refreshErr := env.useCase.Refresh(context.Background(), RefreshRequest{Policy: PolicyKeep})
 
 	assert.Error(t, refreshErr)
-}
-
-func TestGitImportUseCase_APreviousDownloadThatCannotBeDeletedDoesNotBlockTheNewOne(t *testing.T) {
-	env := newEnvironment(t)
-	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills/locked/file": "x"})
-	locked := filepath.Join(env.cache, "vercel-labs__agent-skills", "locked")
-	require.NoError(t, os.Chmod(locked, 0o555))
-	t.Cleanup(func() {
-		previous, _ := filepath.Glob(filepath.Join(env.cache, "vercel-labs__agent-skills.previous-*", "locked"))
-		for _, folder := range previous {
-			_ = os.Chmod(folder, 0o755)
-		}
-	})
-	env.serves(t, "", commitOne, collection())
-
-	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
-
-	require.NoError(t, err)
-	assert.False(t, exists(filepath.Join(env.cache, "vercel-labs__agent-skills", "locked")), "the new download replaced the previous one")
-	downloads, _ := filepath.Glob(filepath.Join(env.cache, "vercel-labs__agent-skills.download*"))
-	assert.Empty(t, downloads)
-}
-
-func TestGitImportUseCase_APreviousDownloadThatCannotBeSetAsideIsKept(t *testing.T) {
-	env := newEnvironment(t)
-	writeTree(t, env.cache, map[string]string{"vercel-labs__agent-skills/commands/review.md": "Look.\n"})
-	require.NoError(t, os.Chmod(env.cache, 0o555))
-	t.Cleanup(func() { _ = os.Chmod(env.cache, 0o755) })
-	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Return(commitOne, nil).Once()
-
-	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
-
-	assert.Error(t, err)
-	assert.Equal(t, "Look.\n", readFile(t, filepath.Join(env.cache, "vercel-labs__agent-skills/commands/review.md")))
-}
-
-func TestGitImportUseCase_ADownloadThatProducedNothingCannotReplaceThePreviousOne(t *testing.T) {
-	env := newEnvironment(t)
-	env.git.On("Clone", mock.Anything, repositoryURL, "", mock.Anything).Return(commitOne, nil).Once()
-
-	_, err := env.useCase.Fetch(context.Background(), FetchRequest{Reference: "vercel-labs/agent-skills"})
-
-	assert.ErrorContains(t, err, "replace")
 }

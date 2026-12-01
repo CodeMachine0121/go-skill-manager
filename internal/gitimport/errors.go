@@ -7,6 +7,8 @@ var (
 	ErrInvalidReference = errors.New("not a repository reference: use owner/repo, a GitHub web address, or a git URL")
 	// ErrRepositoryUnreachable means the repository does not exist or cannot be reached.
 	ErrRepositoryUnreachable = errors.New("the repository could not be reached")
+	// ErrRepositoryUnreadable means a clone in the library cannot be read by git.
+	ErrRepositoryUnreadable = errors.New("the clone could not be read")
 	// ErrNoSkillsFound means the repository holds no skills or slash commands.
 	ErrNoSkillsFound = errors.New("no skills were found in the repository")
 	// ErrSubpathNotFound means the requested sub-folder does not exist in the repository.

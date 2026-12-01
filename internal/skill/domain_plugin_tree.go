@@ -28,14 +28,10 @@ func (tree PluginTreeDomain) SharedContentHash() (string, error) {
 	return contentHashOf(files), nil
 }
 
-// SharedChangesFrom compares this plugin folder's shared files with those of the plugin at upstreamRoot, against
-// recorded, the fingerprint of the shared files as last written here.
-func (tree PluginTreeDomain) SharedChangesFrom(upstreamRoot, recorded string) (SharedChangesVo, error) {
-	skillFolders, err := NewSourceTreeDomain(upstreamRoot).SkillFolders()
-	if err != nil {
-		return SharedChangesVo{}, err
-	}
-	theirs, err := NewPluginTreeDomain(upstreamRoot, skillFolders).sharedDigests()
+// SharedChangesFrom compares this plugin folder's shared files with those of upstream, a newer version of it,
+// against recorded, the fingerprint of the shared files as last written here.
+func (tree PluginTreeDomain) SharedChangesFrom(upstream PluginTreeDomain, recorded string) (SharedChangesVo, error) {
+	theirs, err := upstream.sharedDigests()
 	if err != nil {
 		return SharedChangesVo{}, err
 	}
@@ -44,10 +40,9 @@ func (tree PluginTreeDomain) SharedChangesFrom(upstreamRoot, recorded string) (S
 		return SharedChangesVo{}, err
 	}
 	return SharedChangesVo{
-		UpstreamSkillFolders: skillFolders,
-		UpToDate:             contentHashOf(theirs) == recorded,
-		Edited:               contentHashOf(mine) != recorded,
-		Changed:              changedPaths(mine, theirs),
+		UpToDate: contentHashOf(theirs) == recorded,
+		Edited:   contentHashOf(mine) != recorded,
+		Changed:  changedPaths(mine, theirs),
 	}, nil
 }
 

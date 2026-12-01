@@ -49,7 +49,7 @@ func newScreen(t *testing.T, files map[string]string) *screen {
 		Inventory:        inventory.NewInventoryUseCase(catalog, libraryUseCase),
 		Library:          libraryUseCase,
 		Adoption:         adoption.NewAdoptionUseCase(catalog, libraryUseCase),
-		GitImport:        gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy("git"), libraryUseCase, filepath.Join(library, hub.MetadataDirectory, "cache")),
+		GitImport:        gitimport.NewGitImportUseCase(git.NewGitRepositoryProxy("git"), libraryUseCase, filepath.Join(library, hub.MetadataDirectory)),
 		Plugins:          plugins.NewPluginsUseCase(libraryUseCase, catalog),
 		HomeDirectory:    home,
 		LibraryDirectory: library,

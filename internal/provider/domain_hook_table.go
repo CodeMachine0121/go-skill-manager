@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -51,7 +52,7 @@ func (table *hookTableDomain) handlersOf(group map[string]json.RawMessage) []map
 }
 
 // Take removes every handler whose command starts with mark and returns them as written entries.
-func (table *hookTableDomain) Take(mark string) writtenEntriesVo {
+func (table *hookTableDomain) Take(marks ...string) writtenEntriesVo {
 	taken := writtenEntriesVo{}
 	for moment, groups := range table.hooks {
 		keptGroups := []map[string]json.RawMessage{}
@@ -65,7 +66,7 @@ func (table *hookTableDomain) Take(mark string) writtenEntriesVo {
 			for _, handler := range handlers {
 				var decoded tableHandlerVo
 				_ = json.Unmarshal(mustMarshal(handler), &decoded)
-				if strings.HasPrefix(decoded.Command, mark) {
+				if slices.ContainsFunc(marks, func(mark string) bool { return strings.HasPrefix(decoded.Command, mark) }) {
 					taken = append(taken, writtenEntryVo{Moment: moment, Matcher: matcher, Command: decoded.Command, Timeout: decoded.Timeout})
 					continue
 				}
@@ -89,7 +90,8 @@ func (table *hookTableDomain) Take(mark string) writtenEntriesVo {
 	return taken
 }
 
-// Marked lists, for every handler whose command starts with prefix, the text between prefix and the next quote.
+// Marked lists, for every handler whose command starts with prefix, the first folder between prefix and the next
+// quote.
 func (table *hookTableDomain) Marked(prefix string) []string {
 	seen := map[string]bool{}
 	for _, groups := range table.hooks {
@@ -98,8 +100,11 @@ func (table *hookTableDomain) Marked(prefix string) []string {
 				var decoded tableHandlerVo
 				_ = json.Unmarshal(mustMarshal(handler), &decoded)
 				if rest, found := strings.CutPrefix(decoded.Command, prefix); found {
-					if name, _, found := strings.Cut(rest, "'"); found && name != "" && !strings.Contains(name, "/") {
-						seen[name] = true
+					// A plugin inside a clone is marked by its own folder there; the entry still belongs to the clone's.
+					if marked, _, found := strings.Cut(rest, "'"); found {
+						if name, _, _ := strings.Cut(marked, "/"); name != "" {
+							seen[name] = true
+						}
 					}
 				}
 			}
@@ -126,9 +131,10 @@ func (table *hookTableDomain) Put(entries writtenEntriesVo) {
 	}
 }
 
-// Replace swaps the entries of the plugin at pluginPath for desired, and reports the settings as they become.
+// Replace swaps the entries of the plugin folder at pluginPath for desired, and reports the settings as they become.
+// Entries marked with a folder inside it belong to it too: those of a plugin that sits inside the folder's clone.
 func (table *hookTableDomain) Replace(pluginPath string, desired writtenEntriesVo) AppliedActionsVo {
-	current := table.Take(pluginRootMark(pluginPath))
+	current := table.Take(pluginRootMark(pluginPath), PluginRootVariable+"='"+pluginPath+string(filepath.Separator))
 	table.Put(desired)
 	return AppliedActionsVo{Settings: table.Bytes(), CurrentFingerprint: current.Fingerprint(), DesiredFingerprint: desired.Fingerprint()}
 }

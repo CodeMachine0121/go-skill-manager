@@ -44,6 +44,8 @@ type updateChangesVo struct {
 type updateItemVo struct {
 	item      gitimport.RefreshItemDto
 	overwrite bool
+	// skip leaves out a skill new in its plugin.
+	skip bool
 }
 
 // newUpdateModel opens the update card with the sources that have an update ticked, or only the source only when
@@ -118,6 +120,9 @@ func (card updateModel) decide(ctx context.Context, key tea.KeyMsg, useCase *git
 		if card.cursor < len(items) && items[card.cursor].item.Status == gitimport.StatusConflict {
 			items[card.cursor].overwrite = !items[card.cursor].overwrite
 		}
+		if card.cursor < len(items) && items[card.cursor].item.Status == gitimport.StatusAdded {
+			items[card.cursor].skip = !items[card.cursor].skip
+		}
 	case "d":
 		if card.cursor < len(items) && items[card.cursor].item.Status == gitimport.StatusConflict {
 			card.differences = "Files that differ: " + strings.Join(items[card.cursor].item.ChangedFiles, ", ")
@@ -127,6 +132,9 @@ func (card updateModel) decide(ctx context.Context, key tea.KeyMsg, useCase *git
 		for _, item := range items {
 			if item.overwrite {
 				request.Overwrite = append(request.Overwrite, item.item.Skill)
+			}
+			if item.skip {
+				request.Skip = append(request.Skip, item.item.Skill)
 			}
 		}
 		card.apply = func() (gitimport.RefreshReportDto, error) { return useCase.Refresh(ctx, request) }
@@ -168,7 +176,7 @@ func (card updateModel) view(width int, spinner string, checks map[string]gitimp
 	keys := [][2]string{{"space", "choose"}, {"a", "all"}, {"n", "none"}, {"enter", "show changes"}, {"esc", "close"}}
 	if card.changes != nil {
 		lines = append(lines, card.changeLines(width)...)
-		keys = [][2]string{{"space", "replace an edited skill"}, {"d", "differences"}, {"enter", "update"}, {"esc", "back"}}
+		keys = [][2]string{{"space", "replace an edited skill or leave out a new one"}, {"d", "differences"}, {"enter", "update"}, {"esc", "back"}}
 	} else {
 		lines = append(lines, card.sourceLines(width, checks)...)
 	}
@@ -244,6 +252,12 @@ func (card updateModel) changeLines(width int) []string {
 			text, changing = toneStyles[toneSuccess].Render("will be updated"), true
 			if change.item.Shared {
 				text = toneStyles[toneSuccess].Render("will be updated: " + strings.Join(change.item.ChangedFiles, ", "))
+			}
+		case gitimport.StatusAdded:
+			box, changing = checkbox(!change.skip), true
+			text = toneStyles[toneSuccess].Render("new · will be added")
+			if change.skip {
+				text = mutedStyle.Render("new · left out")
 			}
 		case gitimport.StatusConflict:
 			box, changing = checkbox(change.overwrite), true
@@ -386,15 +400,25 @@ func (model Model) receiveUpdate(message updatedMsg) (tea.Model, tea.Cmd) {
 		model.status = statusVo{text: model.shortPath(message.err.Error()), tone: toneError}
 		return model, nil
 	}
-	updated := []string{}
+	updated, added := []string{}, []string{}
 	for _, item := range message.report.Items {
-		if item.Status == gitimport.StatusUpdated {
+		switch item.Status {
+		case gitimport.StatusUpdated:
 			updated = append(updated, item.Skill)
+		case gitimport.StatusAdded:
+			added = append(added, item.Skill)
 		}
 	}
 	model.status = statusVo{text: "Nothing changed", tone: toneInfo}
+	summary := []string{}
 	if len(updated) > 0 {
-		model.status = statusVo{text: "Updated: " + strings.Join(updated, ", "), tone: toneSuccess}
+		summary = append(summary, "Updated: "+strings.Join(updated, ", "))
+	}
+	if len(added) > 0 {
+		summary = append(summary, "Added: "+strings.Join(added, ", "))
+	}
+	if len(summary) > 0 {
+		model.status = statusVo{text: strings.Join(summary, " · "), tone: toneSuccess}
 	}
 	checks := maps.Clone(model.checks)
 	for _, key := range message.sources {

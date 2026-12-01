@@ -21,7 +21,7 @@
 
 | 角色 | 說明 |
 |---|---|
-| **`~/.skills/`（Hub）** | 唯一存放 skill 內容的地方。從 plugin / repo 來的 skill 放在該 plugin 的資料夾（plugin folder）裡、位置與 plugin 內相同，連同 plugin 的共用檔案；其他 skill 各自一個資料夾。 |
+| **`~/.skills/`（Hub）** | 唯一存放 skill 內容的地方。從 repo 匯入的 skill 放在 plugin 資料夾（plugin folder）裡，這個資料夾就是該 repo 的 git clone，整個 repo 連同 `.git` 原樣保留；從 assistant 安裝的 plugin 來的 skill 放在只含共用檔案的 plugin 資料夾；其他 skill 各自一個資料夾。 |
 | **Provider 目錄** | 只放指向 Hub 的 symlink，不放實體內容。 |
 | **Skill Manager** | 負責把 skill 收進 Hub、建立 / 移除 provider 連結、列出狀態。 |
 
@@ -40,35 +40,41 @@
 ├── my-notes/                 # owned, held alone: moved in from an assistant
 │   └── SKILL.md
 ├── prd -> ~/workspace/.../sdd-skills/skills/prd   # linked: lives in a git repo
-├── sdd-skills/               # plugin folder: laid out as the plugin
-│   ├── scripts/jev_client.py #   shared files (every file of the plugin outside its skills)
+├── sdd-skills/               # plugin folder: a git clone of the plugin's repository, kept whole
+│   ├── .git/                 #   its history and remote, as git clone made them
+│   ├── scripts/jev_client.py #   shared files (every file of the clone outside the library's skills)
 │   └── skills/
-│       ├── clarify/          #   owned: the chosen skills only, at their place in the plugin
-│       └── contract/
+│       ├── clarify/          #   owned: a chosen skill, at its place in the repository
+│       ├── contract/
+│       └── visionize/        #   not chosen: in the clone, but not in the library
 ├── agent-skills/             # plugin folder of a plain repository (named after the repository)
+│   ├── .git/
 │   └── skills/react-best-practices/
 ├── sdd-skills--review/       # generated: converted from a slash command (held alone)
 └── .skillmgr/                # metadata (dot-prefixed; never treated as a skill)
     ├── registry.json
     ├── lock                  # held by the one skillmgr changing the library
     ├── journal.json          # only while a change is in progress, or after one was interrupted
-    └── cache/<owner>__<repo>/    # clones used for import & update; other hosts get "<host>__" in front, a ref "@<ref>" after
+    └── downloads/            # clones that wait only while an import or update runs; none is kept here
 ```
 
 **Plugin folder**：skill 的腳本常從自己的位置往上找 plugin 的共用檔案（例如 `Path(__file__).parents[3] / "scripts"`），所以 plugin 的結構要原樣保留。
 
-- 從 marketplace plugin、一般 repo、assistant 已安裝的 plugin 匯入的 skill，放在 `~/.skills/<plugin>/<place>`；assistant 的連結仍以 skill 名稱命名（`~/.claude/skills/clarify → ~/.skills/sdd-skills/skills/clarify`）。
+- 從 marketplace plugin、一般 repo 匯入的 skill，放在 `~/.skills/<plugin>/<place>`；assistant 的連結仍以 skill 名稱命名（`~/.claude/skills/clarify → ~/.skills/sdd-skills/skills/clarify`）。
+- **clone 什麼就是什麼**：從 repo 匯入時，plugin 資料夾就是那個 repo 的 `git clone`（完整歷史、`origin` remote 都在），整個 repo 原樣保留，可以直接在裡面用 `git log`、`git status`、`git diff`。`<place>` 是 skill 在 repo 裡的路徑；plugin 在 repo 的子資料夾時（marketplace 的 `git-subdir`、`owner/repo/tree/<ref>/<folder>`），skill 在 `~/.skills/<plugin>/<plugin 的資料夾>/<skill>`，自動動作的 `${CLAUDE_PLUGIN_ROOT}` 指向 plugin 的資料夾。同一個 repo 的兩個 plugin 各有一份 clone。
+- 從 assistant 已安裝的 plugin 取來的 skill 放在 `~/.skills/<plugin>/<place>`，資料夾只含共用檔案與選的 skill（那不是 git repo）。
 - 資料夾名稱 = plugin 名稱（一般 repo 用 repo 名稱）。名稱已被另一個來源或單獨放的 skill 使用時，詢問另一個名稱（`--plugin-as`）；沒人可問時不做任何變更。
-- 沒選的 skill 不放進來；plugin 本身就是那個 skill（沒有其他檔案）時照舊單獨放。
+- 沒選的 skill 留在 clone 裡，但不在 library 中、不連給任何 assistant。repo 本身就是一個 skill（根目錄有 `SKILL.md`）時，clone 就是那個 skill 的資料夾（單獨存放，`.git` 一併保留）。
+- clone 只在匯入、更新進行中暫放在 `.skillmgr/downloads/`，用完即刪；不保留另一份快取。
 - 匯入時只讀（不執行）skill 資料夾內的腳本，找出它們會用到、但連保留的 plugin 裡都沒有的檔案，在預覽、`ls`、TUI 上提示「will not find …」，不阻擋匯入。
-- `update` 一併更新共用檔案；改過的共用檔案與改過的 skill 一樣預設保留。移除 plugin 的最後一個 skill 時，整個 plugin folder 一起刪除。
+- `update` 換上新的 clone，共用檔案一起更新；改過的共用檔案與改過的 skill 一樣預設保留。移除 plugin 的最後一個 skill 時，整個 plugin folder（連同 clone）一起刪除。
 - 舊版單獨放的 skill 用 `skillmgr regroup` 搬進 plugin folder（先預覽，保留修改，來源連不到的略過）。
 
 ### 2.1 Hub 裡的三種 skill
 
 | 類型 | 是什麼 | 來源 | 改內容 |
 |---|---|---|---|
-| **owned** | Hub 裡的實體資料夾 | 從 provider 目錄搬進來，或從 GitHub 下載 | 直接改 `~/.skills/<name>/` |
+| **owned** | Hub 裡的實體資料夾 | 從 provider 目錄搬進來，或從 GitHub 匯入（在 repo 的 clone 裡） | 直接改 `~/.skills/<name>/`；在 clone 裡改，`git status` 看得到 |
 | **linked** | Hub 裡的 symlink，指向外部資料夾 | 原檔位於 git repo、本機開發中的 plugin 等不能搬的地方 | 改原 repo，即時生效 |
 | **generated** | skillmgr 產生的實體資料夾 | Plugin 的 slash command 轉換而來 | 由 `sync` 依來源重新產生，不建議手改 |
 
@@ -120,6 +126,11 @@
       "kind": "generated",
       "origin": { "type": "command", "file": "/Users/james/.../sdd-skills/commands/review.md", "sourceHash": "sha256:…" },
       "providers": ["codex"]
+    },
+    "tools--deploy": {
+      "kind": "generated",
+      "origin": { "type": "command", "repository": "https://github.com/team/tools.git", "subpath": "commands/deploy.md", "sourceHash": "sha256:…" },
+      "providers": ["claude"]
     }
   },
   "managedLinks": [
@@ -132,7 +143,11 @@
 
 放在 plugin folder 的 skill 另記 `"plugin": "sdd-skills", "place": "skills/clarify"`；registry 頂層的 `"plugins": { "sdd-skills": { "source": "…", "contentHash": "sha256:…" } }` 記下 plugin folder 屬於哪個來源，以及共用檔案最後寫入時的指紋。`contentHash` 也把「檔案可否執行」算進去；舊版紀錄（不含可否執行）仍視為相符。
 
+plugin folder 是 repo 的 clone 時，另記 `"commit"`（skillmgr checkout 的 commit）、`"root"`（plugin 在 clone 裡的資料夾，plugin 就是整個 repo 時省略），以及 `"offered"`（那個 commit 時 plugin 提供的所有 skill 位置，選了沒選都算）。`update` 用 `offered` 分辨「repo 新增的 skill」與「當初沒選的 skill」。沒有 `commit` 的 plugin folder 是舊版留下的複本（只有選的 skill 與共用檔案、沒有 `.git`），下一次 `update` 會把它換成 clone。
+
 從 marketplace 的 plugin 匯入的 skill，`repository` / `reference` / `commit` 記的是 **plugin 所在的 repo**，另外記下 `marketplace`（與其 `marketplaceReference`）、plugin 名稱 `bundle`，以及 plugin 在 repo 內的資料夾 `bundlePath`；`update` 靠這些重新讀 marketplace、找到 plugin 現在的位置。
+
+由 repo 的 slash command 產生的 skill 記下 command 在 repo 裡的位置 `subpath`（不記檔案路徑：匯入用的 clone 用完即刪），`update` 從新的 clone 讀它。舊版記在 `.skillmgr/cache/` 裡的檔案路徑，`update` 換算成 `subpath`。
 
 ---
 
@@ -200,16 +215,16 @@ sequenceDiagram
     participant S as skillmgr
     participant G as GitHub
     U->>S: skillmgr add owner/repo
-    S->>G: git clone --depth 1 → ~/.skills/.skillmgr/cache/
+    S->>G: git clone (whole history) → ~/.skills/.skillmgr/downloads/
     S->>S: detect skills (static scan only)
     alt no skill found
-        S-->>U: explain what was checked, remove cache
+        S-->>U: explain what was checked, remove the clone
     else skills found
         S-->>U: list skills + compatibility notes
         U->>S: select skills
-        S->>S: copy into ~/.skills/<name>/ (owned), normalize frontmatter
+        S->>S: keep the clone whole as ~/.skills/<plugin>/ (.git included), normalize frontmatter
         U->>S: select providers
-        S->>S: create symlinks
+        S->>S: create symlinks, remove the download
     end
 ```
 
@@ -221,7 +236,7 @@ sequenceDiagram
 | `skills/*/SKILL.md`、`.claude/skills/*`、`.agents/skills/*`，或深度 ≤ 3 的 `*/SKILL.md` | Skill 集合 |
 | `.claude-plugin/plugin.json`、`.codex-plugin/`、`.antigravity-plugin/`、`gemini-extension.json` | Plugin：取出 skills 與 commands |
 | `.claude-plugin/marketplace.json`、`.agents/plugins/marketplace.json`（至少列出一個 plugin） | Marketplace：先列出 plugin 讓使用者選（見下） |
-| 以上皆無 | 不是 skill repo，報錯並清除 cache |
+| 以上皆無 | 不是 skill repo，報錯並刪掉 clone |
 
 掃描排除 `.git`、`node_modules`、`vendor`，只做靜態分析，不執行 repo 內任何程式。
 
@@ -233,13 +248,21 @@ sequenceDiagram
 4. 有 plugin 下載不到：詢問「略過它們」或「取消匯入」；沒辦法詢問（含 `--yes`）就整次取消；全部都下載不到直接取消。
 5. 之後與一般匯入相同：挑 skill / slash command、選 provider、預覽、套用。不同 plugin 的同名 skill 照同名規則處理。
 
-**更新**：`skillmgr update` 重新拉取並比對。若 Hub 裡的內容被使用者改過（hash 與紀錄不同），列出差異並詢問要覆蓋、保留或略過。從 marketplace 來的 skill 每次都**先讀 marketplace 現在的清單**：plugin 換了位置或固定到別的版本就跟著換（並提示 `tdd moved to …` / `tdd now follows v1.0 instead of …`）；plugin 不在清單上就保留 Hub 裡的那份並告知；marketplace 或 plugin 的 repo 連不到則告知、不更動。
+**更新**：`skillmgr update` 重新 clone 一份（只是檢查或預覽時只抓最新一個 commit），逐一比對：
+
+- **換上新的 clone**：plugin 資料夾整個換成新 clone（`.git` 一起換），一次完成、可回滾（§4 搬移的安全性）。舊資料夾在新的完整之後才刪。
+- **使用者改過的內容**（hash 與紀錄不同）：列出差異並詢問要覆蓋、保留或略過。保留的 skill 或共用檔案疊回新 clone，在 `git status` 裡就是使用者自己的修改；只更新單一 skill（`update <skill>`）時，同資料夾的其他 skill 也照這樣保留原樣。
+- **repo 新增的 skill**：plugin 現在提供、但上次記錄的 `offered` 裡沒有的 skill，一起收進 library，連到這個 plugin 目前給過的每個 assistant；預覽標示「new · will be added」。可以略過（TUI 按 `space`、CLI 用 `--skip`），略過的之後不再提示。名稱已被 library 其他 skill 使用的，略過並提示用 `--as` 另外匯入。`update <skill>` 不收新的 skill。
+- **使用者自己的 commit**：clone 的 HEAD 不是 skillmgr 記錄的 commit（使用者在裡面 commit 或 checkout 了別的）時，整個資料夾不動，告知用 git 自己更新。
+- **舊版的複本**：沒有 `.git` 的 plugin 資料夾換成 clone（預覽提示「would become a clone of its repository」），改過的共用檔案疊回。舊版沒記錄 `offered`，所以 repo 裡所有還不在 library 的 skill 都會列為新的，可在預覽中略過。
+
+從 marketplace 來的 skill 每次都**先讀 marketplace 現在的清單**：plugin 換了位置或固定到別的版本就跟著換（並提示 `tdd moved to …` / `tdd now follows v1.0 instead of …`）；plugin 不在清單上就保留 Hub 裡的那份並告知；marketplace 或 plugin 的 repo 連不到則告知、不更動。
 
 ### 4.3 Plugin 的處理
 
 | 元件 | 處理 |
 |---|---|
-| `skills/*/SKILL.md` | 收進 Hub。本機 plugin → linked；GitHub plugin → owned |
+| `skills/*/SKILL.md` | 收進 Hub。本機 plugin → linked；GitHub plugin → owned（在 repo 的 clone 裡） |
 | `commands/*.md` | 轉成 generated skill，命名為 `<plugin>--<command>`：`description` 沿用 command 的 description；`$ARGUMENTS` / `$1` 等佔位符改寫為「使用者在指令後提供的參數」的文字說明 |
 | `hooks/hooks.json` | 自動動作：隨 plugin 資料夾保留，skill 交給 assistant 時設定到該 assistant（見 §4.4） |
 | `.mcp.json`、`agents/`、`CLAUDE.md`、LSP 等 | 不處理，匯入時列出「以下元件未納入」 |
@@ -345,7 +368,7 @@ pdf                     ● Codex        ·       ●      ·
 | `enter` | 收編「not in hub」的 skill：多個 provider 都有時先選來源，再顯示計畫，按 `y` 才搬移 |
 | `d` | 移除 Hub skill（同 `remove`）：先選「刪除」（linked 只移出 Hub、保留原資料夾）或「搬回原 provider」（同 `--restore`），再顯示計畫，按 `y` 才執行 |
 | `g` | 匯入精靈：Repository → Skills（勾選，已在 Hub 的不可選）→ Assistants（勾選要連結的 provider）→ Review（dry-run 計畫）→ Enter 匯入 |
-| `U` | 更新 plugin：卡片列出所有更新來源（marketplace 的每個 plugin，或一般 repo 各一項）與狀態（update available / up to date / checking… / unreachable / no longer listed），有新版的預設勾選 → Enter 預覽每個 skill 的變化（改過的 skill 標「you edited it · kept」，預設保留，`space` 改成覆蓋，`d` 看哪些檔案不同）→ Enter 套用 |
+| `U` | 更新 plugin：卡片列出所有更新來源（marketplace 的每個 plugin，或一般 repo 各一項）與狀態（update available / up to date / checking… / unreachable / no longer listed），有新版或新 skill 的預設勾選 → Enter 預覽每個 skill 的變化（改過的 skill 標「you edited it · kept」，預設保留，`space` 改成覆蓋，`d` 看哪些檔案不同；repo 新增的 skill 標「new · will be added」，預設收進來，`space` 改成略過）→ Enter 套用 |
 | `p` | Plugin 卡片：列出 library 持有 skill 的每個 plugin（見 §5.4），可整個 plugin 移除、給予 / 取回某個 provider、或更新 |
 | `/`、`f`、`esc` | 名稱篩選；循環「全部 / 需要注意 / 目前 provider 缺少的」；清除篩選 |
 | `?`、`r`、`q` | 按鍵說明卡、重新整理（並重新檢查更新）、離開 |
@@ -399,7 +422,7 @@ skillmgr unlink --plugin <plugin> --from claude
 
 skillmgr remove <skill> [--restore]   # unlink everywhere; delete or move back
 skillmgr remove --plugin <plugin> [--yes] [--dry-run]   # every skill, the plugin folder and its automatic actions
-skillmgr update [<skill>]             # refresh GitHub-sourced skills (marketplace skills follow the marketplace)
+skillmgr update [<skill>] [--skip <skill>,…]   # newer clones, and the skills plugins added (marketplace skills follow the marketplace)
 skillmgr sync                         # roll back an interrupted change, regenerate local commands, repair broken links
 skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin folders
 ```
@@ -408,7 +431,7 @@ skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin
 
 **同名衝突**：Hub 已有同名 skill 時拒絕該 skill（其餘照常匯入），並提示以 `--as` 換名再匯入。不詢問、不覆蓋：腳本裡結果固定可預期；同一來源的新版本由 `update` 處理。
 
-**`sync`**：先回滾中斷的變更（見 §4 搬移的安全性），清掉回收區與暫存區的殘留，再修復：依 slash command 重建由**本機**資料夾 command 產生的 skill（從 repository 來的由 `update` 依新下載重建，不讀可能已被更新檢查換掉的快取）、忘掉資料夾已不存在的 skill（資料夾存在但讀不到時保留並說明；連同其最後一個 skill 一起消失的 plugin folder 一併刪除）、修復或移除 skillmgr 建立的連結。
+**`sync`**：先回滾中斷的變更（見 §4 搬移的安全性），清掉回收區、暫存區、未用完的下載，以及舊版的 `.skillmgr/cache/`，再修復：依 slash command 重建由**本機**資料夾 command 產生的 skill（從 repository 來的由 `update` 依新的 clone 重建）、忘掉資料夾已不存在的 skill（資料夾存在但讀不到時保留並說明；連同其最後一個 skill 一起消失的 plugin folder 一併刪除）、修復或移除 skillmgr 建立的連結。
 
 ---
 
@@ -417,10 +440,11 @@ skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin
 1. **只刪自己建的連結**：`managedLinks` 外的任何檔案不刪、不覆蓋；目標位置已有非託管項目時報錯跳過。
 2. **不搬開發者指定的資料夾與 plugin 裡的檔案**：`add ./folder` 指定的資料夾、assistant 目錄裡的 symlink 所指的位置、provider 安裝的 plugin 一律不搬（linked 或複製）。唯一會搬的是 assistant skill 目錄裡的實體資料夾，連同其中的 `.git` 整個搬進 Hub，原位置留下連結。
 3. **搬移可回滾、可還原**：落盤的操作日誌（中斷後由 `sync` 回滾）+ `remove --restore`；同一時間只有一個 skillmgr 變更 library。
-4. **先預覽再寫入**：`add`、`remove`、`regroup` 預設顯示計畫並確認，`--yes` 跳過；`link` / `unlink` 是開發者明確指定 assistant 的單一動作，直接執行，可用 `--dry-run` 先看。
-5. **不執行來源程式碼**：偵測與檢查皆為靜態分析。
-6. **Plugin 名稱不能變成路徑**：plugin folder 名稱必須是單一、非隱藏的名稱，skill 在其中的位置不能往上跳出；否則拒絕，避免 `../` 之類的名稱把檔案寫到 `~/.skills` 外。
-7. **設定檔只改自己的部分**：寫入 assistant 設定時只改寫 `hooks`（或 Antigravity 的具名 hook）那一個成員，其他內容一個位元組都不動；以落盤的暫存檔一次 `rename` 取代，保留權限，唯讀檔照樣拒絕。
+4. **不蓋掉使用者的 git 工作**：Hub 裡的 clone 有使用者自己的 commit（HEAD 不是 skillmgr 記錄的 commit）時，`update` 不換掉它；使用者改過的檔案預設保留，疊回新 clone 成為 git 看得到的修改。
+5. **先預覽再寫入**：`add`、`remove`、`regroup` 預設顯示計畫並確認，`--yes` 跳過；`link` / `unlink` 是開發者明確指定 assistant 的單一動作，直接執行，可用 `--dry-run` 先看。
+6. **不執行來源程式碼**：偵測與檢查皆為靜態分析。
+7. **Plugin 名稱不能變成路徑**：plugin folder 名稱必須是單一、非隱藏的名稱，skill 在其中的位置不能往上跳出；否則拒絕，避免 `../` 之類的名稱把檔案寫到 `~/.skills` 外。
+8. **設定檔只改自己的部分**：寫入 assistant 設定時只改寫 `hooks`（或 Antigravity 的具名 hook）那一個成員，其他內容一個位元組都不動；以落盤的暫存檔一次 `rename` 取代，保留權限，唯讀檔照樣拒絕。
 
 ---
 
@@ -438,7 +462,7 @@ skill-manager/
 │   ├── provider/            # Claude Code / Codex / Antigravity paths and link rules
 │   ├── hub/                 # ~/.skills, registry, link / unlink / remove, sync
 │   ├── adoption/            # name resolution, move-or-link rules, journal & rollback
-│   ├── gitimport/           # URL parsing, clone, detect, update; plugin commands → skill
+│   ├── gitimport/           # URL parsing, clone, detect, update (newer clones, new skills); plugin commands → skill
 │   ├── inventory/           # `ls` matrix
 │   ├── plugins/             # library skills grouped by plugin; remove / give / take away a whole plugin
 │   ├── cli/                 # root cobra command

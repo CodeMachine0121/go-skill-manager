@@ -154,6 +154,22 @@ func TestLibraryUseCase_RepairWhenEverythingIsInOrder(t *testing.T) {
 	assert.Equal(t, []string{"Everything is in order"}, report.Notes)
 }
 
+func TestLibraryUseCase_RepairClearsWhatChangesLeftBehind(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{})
+	metadata := filepath.Join(env.library, MetadataDirectory)
+	leftovers := []string{"trash", "staging", "downloads", "cache"}
+	for _, leftover := range leftovers {
+		writeTree(t, filepath.Join(metadata, leftover), map[string]string{"left/file": "x"})
+	}
+
+	_, err := env.useCase.Repair(context.Background(), RepairRequest{})
+
+	require.NoError(t, err)
+	for _, leftover := range leftovers {
+		assert.False(t, exists(filepath.Join(metadata, leftover)), leftover)
+	}
+}
+
 func TestLibraryUseCase_RepairNotes(t *testing.T) {
 	env := newEnvironment(t, RegistryRecord{})
 	project := env.path("work/prd")

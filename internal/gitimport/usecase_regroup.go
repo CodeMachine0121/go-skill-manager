@@ -13,9 +13,9 @@ import (
 )
 
 // Regroup moves every owned skill held alone that came from a plugin — imported from a repository, or taken in
-// from a plugin an assistant installed — into its plugin folder with the plugin's shared files. A repository is
-// downloaded again to bring the shared files; a skill whose source cannot be reached stays where it is, with the
-// reason, and the others are still moved.
+// from a plugin an assistant installed — into its plugin folder: a clone of the repository, or the installed
+// plugin's shared files. A skill whose source cannot be reached stays where it is, with the reason, and the others
+// are still moved.
 func (useCase *GitImportUseCase) Regroup(ctx context.Context, request RegroupRequest) (RegroupReportDto, error) {
 	useCase.downloading.Lock()
 	defer useCase.downloading.Unlock()
@@ -25,6 +25,7 @@ func (useCase *GitImportUseCase) Regroup(ctx context.Context, request RegroupReq
 	}
 	report := RegroupReportDto{DryRun: request.DryRun}
 	downloads := map[string]downloadVo{}
+	defer useCase.discardDownloads(downloads)
 	for _, librarySkill := range snapshot.Skills {
 		origin := librarySkill.Origin
 		if librarySkill.Kind != hub.KindOwned || librarySkill.Plugin != "" {
@@ -34,7 +35,7 @@ func (useCase *GitImportUseCase) Regroup(ctx context.Context, request RegroupReq
 		var problem string
 		switch origin.Type {
 		case hub.OriginRepository:
-			placement, problem = useCase.repositoryPlacement(ctx, origin, downloads)
+			placement, problem = useCase.repositoryPlacement(ctx, origin, downloads, !request.DryRun)
 		case hub.OriginBundle:
 			placement, problem = installedPlacement(librarySkill)
 		default:
@@ -65,26 +66,27 @@ func (useCase *GitImportUseCase) Regroup(ctx context.Context, request RegroupReq
 	return report, nil
 }
 
-// repositoryPlacement downloads the repository a skill was imported from, once per repository and ref, and says
-// where in its plugin the skill belongs; or why it cannot.
-func (useCase *GitImportUseCase) repositoryPlacement(ctx context.Context, origin hub.OriginVo, downloads map[string]downloadVo) (*hub.PluginPlacementVo, string) {
-	place := NewBundlePlaceVo(origin.Repository, origin.Reference, "")
-	download, done := downloads[place.CacheKey()]
-	if !done {
-		download.directory = filepath.Join(useCase.cacheRoot, place.CacheKey())
-		if _, err := useCase.clone(ctx, origin.Repository, origin.Reference, download.directory); err != nil {
-			download.problem = fmt.Sprintf("its repository could not be reached: %v", err)
-		}
-		downloads[place.CacheKey()] = download
+// repositoryPlacement clones the repository a skill was imported from, once per repository and ref, and says where
+// in the clone the skill belongs; or why it cannot.
+func (useCase *GitImportUseCase) repositoryPlacement(ctx context.Context, origin hub.OriginVo, downloads map[string]downloadVo,
+	history bool) (*hub.PluginPlacementVo, string) {
+	download, problem := useCase.download(ctx, NewBundlePlaceVo(origin.Repository, origin.Reference, ""), downloadVo{}, downloads, history)
+	if problem != "" {
+		return nil, "its repository could not be reached: " + problem
 	}
-	if download.problem != "" {
-		return nil, download.problem
+	if _, err := os.Stat(filepath.Join(download.directory, filepath.FromSlash(origin.BundlePath))); err != nil {
+		return nil, fmt.Sprintf("its plugin is no longer at %s in its repository", origin.BundlePath)
 	}
-	pluginRoot := filepath.Join(download.directory, filepath.FromSlash(origin.BundlePath))
-	placement, err := pluginPlacement(origin, download.directory, pluginRoot, filepath.Join(download.directory, filepath.FromSlash(origin.Subpath)), "")
+	work := folderWorkVo{download: download, root: origin.BundlePath, bundle: origin.Bundle}
+	if origin.Marketplace == "" {
+		work.bundle = ""
+	}
+	offered, err := work.offered()
 	if err != nil {
 		return nil, err.Error()
 	}
+	origin.Commit = download.commit
+	placement := clonePlacement(origin, download.directory, filepath.Join(download.directory, filepath.FromSlash(origin.Subpath)), "", offered)
 	return &placement, ""
 }
 

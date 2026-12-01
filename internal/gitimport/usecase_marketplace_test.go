@@ -42,14 +42,14 @@ func reviewRepository() map[string]string {
 // servesAt makes the mocked clone of url at ref produce files at commit.
 func (env environment) servesAt(t *testing.T, url, ref, commit string, files map[string]string) {
 	t.Helper()
-	env.git.On("Clone", mock.Anything, url, ref, mock.Anything).Run(func(args mock.Arguments) {
+	env.git.On("Clone", mock.Anything, url, ref, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		writeTree(t, args.String(3), files)
 	}).Return(commit, nil).Once()
 }
 
 // unreachable makes the mocked clone of url fail.
 func (env environment) unreachable(url string) {
-	env.git.On("Clone", mock.Anything, url, mock.Anything, mock.Anything).
+	env.git.On("Clone", mock.Anything, url, mock.Anything, mock.Anything, mock.Anything).
 		Return("", fmt.Errorf("%w: %s (git: not found)", ErrRepositoryUnreachable, url)).Once()
 }
 
