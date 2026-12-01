@@ -281,18 +281,23 @@ Plugin 作者以 Claude Code 的形式寫一次自動動作（`hooks/hooks.json`
 
 ```text
 $ skillmgr ls
-SKILL                   KIND       CLAUDE  CODEX  AGY
-clarify                 owned      ✓       ✓      ✓
-prd                     linked     ✓       ⚠      ·
-react-best-practices    owned      ✓       ·      ✓
-sdd-skills--review      generated  ·       ✓      ·
+SKILL                   STORED IN      CLAUDE  CODEX  AGY
+clarify                 ■ library      ✓       ✓      ✓
+prd                     □ outside      ✓       ⚠      ·
+my-notes                ● Claude Code  ✓       ✓      ·
+sdd-skills--review      ■ library      ·       ✓      ·
 
-Not in hub (run `skillmgr add <name>`):
-my-notes                           ●       ·      ·
-pdf                                ·       ●      ·
+Not in library (take one in with `skillmgr add <name>`):
+pdf                     ● Codex        ·       ●      ·
 
-4 in hub · 2 unmanaged · 1 warning
+4 in library · 1 not in library
 ```
+
+**STORED IN**：skill 的本體在哪裡，而不是它的種類（種類 owned / linked / generated 在 TUI 展開列與 `--json` 的 `kind`）。
+- `■ library`：在 `~/.skills`（owned、generated），assistant 看到的都是連結。
+- `□ outside`：linked 到 library 與 assistant 之外的資料夾（專案、開發中的 plugin）；TUI 顯示其路徑。
+- `● <assistant>`：在該 assistant 自己的 skill 資料夾。包括還沒收編的 skill，以及因為那個資料夾在 git 版本控制下（例如 dotfiles）而只能 linked 的 skill；資料夾本身是連到別處的 symlink 也算。
+- `--json` 另有 `storage`（`library` / `outside` / `assistant`）與 `storedBy`。
 
 篩選：`--missing codex`、`--provider claude`、`--unmanaged`、`--json`。
 

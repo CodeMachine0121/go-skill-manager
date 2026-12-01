@@ -12,7 +12,7 @@ import (
 
 // Column widths. A cell holds one assistant's chip under that assistant's tile; narrow terminals get narrow cells.
 const (
-	kindWidth       = 11
+	storedWidth     = 17
 	wideCellWidth   = 14
 	narrowCellWidth = 8
 	narrowScreen    = 84
@@ -115,7 +115,7 @@ func (model Model) tiles() []string {
 	}
 	cell := model.cellWidth()
 	tile := cell - 1
-	indent := strings.Repeat(" ", 1+model.nameWidth()+kindWidth)
+	indent := strings.Repeat(" ", 1+model.nameWidth()+storedWidth)
 	lines := []string{indent, indent, indent, indent}
 	for index, column := range model.overview.Assistants {
 		hue, known := assistantColors[column.Key]
@@ -211,7 +211,8 @@ func (model Model) sectionHeading(rows []rowVo, index int) []string {
 	return append(heading, sectionStyle.Render(fmt.Sprintf(" NOT IN HUB · %d", count))+mutedStyle.Render("   enter adopts one into the hub"))
 }
 
-// rowView draws one skill: its name, kind and a chip per assistant; the selected skill also opens its details.
+// rowView draws one skill: its name, where its content is stored and a chip per assistant; the selected skill also
+// opens its details.
 func (model Model) rowView(row rowVo, selected bool) []string {
 	base := lipgloss.NewStyle()
 	marker := " "
@@ -224,11 +225,21 @@ func (model Model) rowView(row rowVo, selected bool) []string {
 	if selected {
 		nameStyle = nameStyle.Bold(true)
 	}
-	kindStyle := mutedStyle.Inherit(base)
-	if row.row.Kind == "linked" {
-		kindStyle = lipgloss.NewStyle().Foreground(colorInfo).Inherit(base)
+	stored, storedStyle := "■ library", lipgloss.NewStyle().Foreground(colorOK).Inherit(base)
+	switch row.row.Storage {
+	case inventory.StorageOutside:
+		stored, storedStyle = "□ "+model.shortPath(row.row.Path), lipgloss.NewStyle().Foreground(colorInfo).Inherit(base)
+	case inventory.StorageAssistant:
+		stored, storedStyle = "● assistant", lipgloss.NewStyle().Foreground(colorWarn).Inherit(base)
+		if len(row.row.StoredBy) > 0 {
+			stored = "● " + row.row.StoredBy[0].DisplayName()
+			storedStyle = lipgloss.NewStyle().Foreground(assistantColors[row.row.StoredBy[0]]).Inherit(base)
+		}
+		if len(row.row.StoredBy) > 1 {
+			stored += fmt.Sprintf(" +%d", len(row.row.StoredBy)-1)
+		}
 	}
-	line := edge.Render(marker) + nameStyle.Render(fit(row.row.Name, model.nameWidth())) + kindStyle.Render(fit(row.row.Kind, kindWidth))
+	line := edge.Render(marker) + nameStyle.Render(fit(row.row.Name, model.nameWidth())) + storedStyle.Render(fit(stored, storedWidth))
 	for index, column := range model.overview.Assistants {
 		line += model.chip(row.row.States[column.Key], selected && index == model.column, base)
 	}
@@ -236,11 +247,15 @@ func (model Model) rowView(row rowVo, selected bool) []string {
 	if !selected {
 		return lines
 	}
-	about := fit("  "+model.shortPath(row.row.Path), model.nameWidth()+kindWidth)
-	hints := fit("  "+row.row.Description, model.nameWidth()+kindWidth)
+	about := "  " + model.shortPath(row.row.Path)
+	if row.row.Kind != "" {
+		about = "  " + row.row.Kind + " · " + model.shortPath(row.row.Path)
+	}
+	about = fit(about, model.nameWidth()+storedWidth)
+	hints := fit("  "+row.row.Description, model.nameWidth()+storedWidth)
 	if row.row.Repository != "" {
 		repository := strings.TrimSuffix(strings.TrimPrefix(row.row.Repository, "https://"), ".git")
-		hints = fit("  from "+repository+" · "+row.row.Description, model.nameWidth()+kindWidth)
+		hints = fit("  from "+repository+" · "+row.row.Description, model.nameWidth()+storedWidth)
 	}
 	labels, actions := mutedStyle.Inherit(base).Render(about), mutedStyle.Inherit(base).Render(hints)
 	for index, column := range model.overview.Assistants {
@@ -447,7 +462,7 @@ func (model Model) cellWidth() int {
 }
 
 func (model Model) nameWidth() int {
-	return min(max(model.width-1-kindWidth-len(model.overview.Assistants)*model.cellWidth(), minimumName), maximumName)
+	return min(max(model.width-1-storedWidth-len(model.overview.Assistants)*model.cellWidth(), minimumName), maximumName)
 }
 
 func (model Model) cardWidth() int {

@@ -27,6 +27,10 @@ type RowDto struct {
 	// Path is where the skill's content lives: its library folder, the folder a linked skill points at, or the
 	// assistant folder of a skill not in the library.
 	Path string `json:"path,omitempty"`
+	// Storage says whether that content is in the library, in an assistant's folder, or somewhere else; StoredBy
+	// names the assistants whose folders hold it.
+	Storage  Storage              `json:"storage"`
+	StoredBy []provider.Assistant `json:"storedBy,omitempty"`
 	// Description is the description its SKILL.md states.
 	Description string `json:"description,omitempty"`
 	// Repository is the address of the repository an imported skill came from.
@@ -34,6 +38,20 @@ type RowDto struct {
 	// MissingFiles are files the skill's scripts reach for outside its folder that are not there.
 	MissingFiles []string `json:"missingFiles,omitempty"`
 }
+
+// Storage is where a skill's content lives.
+type Storage string
+
+// Where a skill's content lives.
+const (
+	// StorageLibrary is the library itself: assistants see the skill through links into it.
+	StorageLibrary Storage = "library"
+	// StorageAssistant is an assistant's own skill folder: the skill was not taken in, or was linked where it is
+	// because that folder is under version control.
+	StorageAssistant Storage = "assistant"
+	// StorageOutside is a folder of its own, such as a project or a plugin being developed.
+	StorageOutside Storage = "outside"
+)
 
 // AutomaticActionLineDto tells how one plugin's automatic actions stand in one assistant.
 type AutomaticActionLineDto struct {

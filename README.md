@@ -49,7 +49,7 @@ Run `skillmgr` with no arguments in a terminal to open the interactive screen.
 
 ![The interactive screen: assistant tiles over the skills matrix](docs/images/tui-overview.png)
 
-Each row is a skill, each column an assistant; the selected skill opens in place to show where it lives and where it came from. Adopting, removing and unlinking everywhere show the plan and ask first.
+Each row is a skill, each column an assistant; the selected skill opens in place to show where it lives and where it came from. The column after the name says where a skill's content is stored: **■ library** (in `~/.skills`; assistants see links to it), **□** a folder of its own outside the library (a project or a plugin you are developing), or **●** an assistant's own folder (a skill not taken in yet, or one linked where it is because that folder is under version control). Adopting, removing and unlinking everywhere show the plan and ask first.
 
 | Key | Does |
 |---|---|

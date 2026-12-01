@@ -40,17 +40,18 @@ func TestInventoryUseCase_Overview(t *testing.T) {
 	}, overview.Assistants)
 	assert.Equal(t, []RowDto{
 		{Name: "clarify", Kind: "owned", States: states(StateAvailable, StateAvailable, StateAvailable),
-			Path: filepath.Join(env.library, "clarify"), Description: "A skill"},
+			Path: filepath.Join(env.library, "clarify"), Storage: StorageLibrary, Description: "A skill"},
 		{Name: "commit", Kind: "owned", States: states(StateAbsent, StateOwn, StateAbsent),
-			Path: filepath.Join(env.library, "commit"), Description: "A skill"},
+			Path: filepath.Join(env.library, "commit"), Storage: StorageLibrary, Description: "A skill"},
 		{Name: "old-helper", Kind: "owned", States: states(StateBroken, StateAbsent, StateAbsent), Notes: []string{"its SKILL.md cannot be read"},
-			Path: filepath.Join(env.library, "old-helper")},
+			Path: filepath.Join(env.library, "old-helper"), Storage: StorageLibrary},
 		{Name: "prd", Kind: "linked", States: states(StateAvailable, StateUnusable, StateAbsent),
-			Notes: []string{"mentions tool names of one assistant: Bash (Claude Code)"}, Path: env.path("sources", "prd"), Description: "Write a PRD"},
+			Notes: []string{"mentions tool names of one assistant: Bash (Claude Code)"}, Path: env.path("sources", "prd"), Storage: StorageOutside, Description: "Write a PRD"},
 	}, overview.Library)
 	assert.Equal(t, []RowDto{
-		{Name: "gone", States: states(StateAbsent, StateBroken, StateAbsent), Path: env.path(".agents/skills/gone")},
-		{Name: "pdf", States: states(StateAbsent, StateOwn, StateAbsent), Path: env.path(".agents/skills/pdf"), Description: "A skill"},
+		{Name: "gone", States: states(StateAbsent, StateBroken, StateAbsent), Path: env.path(".agents/skills/gone"), Storage: StorageAssistant},
+		{Name: "pdf", States: states(StateAbsent, StateOwn, StateAbsent), Path: env.path(".agents/skills/pdf"), Storage: StorageAssistant,
+			StoredBy: []provider.Assistant{provider.Codex}, Description: "A skill"},
 	}, overview.Unmanaged)
 }
 
@@ -70,6 +71,32 @@ func TestInventoryUseCase_OverviewNotesASkillAnAssistantLoadsTwice(t *testing.T)
 	require.Len(t, overview.Unmanaged, 1)
 	assert.Equal(t, []string{"Codex finds it in 2 places and loads it twice: " + env.path(".agents/skills/pdf") + ", " + env.path(".codex/skills/pdf")},
 		overview.Unmanaged[0].Notes)
+}
+
+func TestInventoryUseCase_OverviewSaysWhereASkillIsStored(t *testing.T) {
+	env := newEnvironment(t)
+	dotfiles := env.path("dotfiles/claude-skills")
+	writeTree(t, filepath.Join(dotfiles, "my-notes"), map[string]string{"SKILL.md": skillFile("my-notes")})
+	require.NoError(t, os.MkdirAll(env.path(".claude"), 0o755))
+	require.NoError(t, os.Symlink(dotfiles, env.path(".claude/skills")))
+	_, err := env.hub.Admit(context.Background(), hub.AdmitRequest{Skills: []hub.AdmissionVo{{
+		Name: "my-notes", Source: filepath.Join(dotfiles, "my-notes"), Placement: hub.PlacementLink,
+	}}})
+	require.NoError(t, err)
+	env.admit(t, "clarify", skillFile("clarify"), false)
+	env.admit(t, "prd", skillFile("prd"), true)
+
+	overview, err := env.useCase.Overview(context.Background(), OverviewRequest{})
+
+	require.NoError(t, err)
+	stored := map[string]Storage{}
+	for _, row := range overview.Library {
+		stored[row.Name] = row.Storage
+		if row.Name == "my-notes" {
+			assert.Equal(t, []provider.Assistant{provider.Claude}, row.StoredBy, "a skill folder linked from a dotfiles repository is still Claude's")
+		}
+	}
+	assert.Equal(t, map[string]Storage{"clarify": StorageLibrary, "prd": StorageOutside, "my-notes": StorageAssistant}, stored)
 }
 
 func TestInventoryUseCase_Filters(t *testing.T) {

@@ -90,6 +90,12 @@ func (useCase *InventoryUseCase) Overview(ctx context.Context, request OverviewR
 	}
 	for name, row := range unmanaged {
 		row.Notes = append(row.Notes, useCase.duplicateNotes(name, places)...)
+		row.Storage = StorageAssistant
+		for _, assistant := range useCase.catalog.Assistants() {
+			if row.States[assistant] == StateOwn {
+				row.StoredBy = append(row.StoredBy, assistant)
+			}
+		}
 		unmanaged[name] = row
 	}
 	for _, plugin := range snapshot.Plugins {
@@ -115,8 +121,13 @@ func (useCase *InventoryUseCase) libraryRow(librarySkill hub.LibrarySkillDto, ow
 		Name: librarySkill.Name, Kind: string(librarySkill.Kind), States: map[provider.Assistant]State{},
 		Path: librarySkill.Path, Repository: librarySkill.Origin.Repository,
 	}
+	row.Storage = StorageLibrary
 	if librarySkill.Kind == hub.KindLinked && librarySkill.Target != "" {
 		row.Path = librarySkill.Target
+		row.Storage = StorageOutside
+		if assistant, held := useCase.catalog.HoldingAssistant(row.Path); held {
+			row.Storage, row.StoredBy = StorageAssistant, []provider.Assistant{assistant}
+		}
 	}
 	document, err := skill.NewFolderDomain(librarySkill.Path).Document()
 	if err != nil {

@@ -79,7 +79,7 @@ func (presenter OverviewPresenter) Present(overview OverviewDto) error {
 		fmt.Fprintln(presenter.writer, EmptyLibraryMessage)
 		return nil
 	}
-	header := []string{"SKILL", "KIND"}
+	header := []string{"SKILL", "STORED IN"}
 	for _, column := range overview.Assistants {
 		header = append(header, strings.ToUpper(string(column.Key)))
 	}
@@ -119,7 +119,21 @@ func (presenter OverviewPresenter) Present(overview OverviewDto) error {
 }
 
 func (presenter OverviewPresenter) cells(row RowDto, columns []AssistantDto) []string {
-	cells := []string{row.Name, row.Kind}
+	stored := "■ library"
+	switch row.Storage {
+	case StorageOutside:
+		stored = "□ outside"
+	case StorageAssistant:
+		names := []string{}
+		for _, assistant := range row.StoredBy {
+			names = append(names, assistant.DisplayName())
+		}
+		stored = "● " + strings.Join(names, ", ")
+		if len(names) == 0 {
+			stored = "● assistant"
+		}
+	}
+	cells := []string{row.Name, stored}
 	for _, column := range columns {
 		cells = append(cells, row.States[column.Key].Mark())
 	}

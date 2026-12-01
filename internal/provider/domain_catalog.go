@@ -97,6 +97,31 @@ func (catalog CatalogDomain) PointsInto(presence PresenceVo, root string) bool {
 	return false
 }
 
+// HoldingAssistant names the assistant whose skill folder holds path, if any. The folders are compared both as
+// written and resolved, so a skill folder that is itself a link (into a dotfiles repository, say) still counts.
+func (catalog CatalogDomain) HoldingAssistant(path string) (Assistant, bool) {
+	paths := []string{filepath.Clean(path)}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		paths = append(paths, resolved)
+	}
+	for _, profile := range catalog.profiles {
+		for _, directory := range profile.SkillDirectories() {
+			folders := []string{filepath.Clean(directory)}
+			if resolved, err := filepath.EvalSymlinks(directory); err == nil {
+				folders = append(folders, resolved)
+			}
+			for _, folder := range folders {
+				for _, candidate := range paths {
+					if strings.HasPrefix(candidate, folder+string(filepath.Separator)) {
+						return profile.Assistant, true
+					}
+				}
+			}
+		}
+	}
+	return "", false
+}
+
 // Scan lists every skill each assistant can currently see, from its skill directories and its installed bundles.
 func (catalog CatalogDomain) Scan() ([]PresenceVo, error) {
 	presences := []PresenceVo{}

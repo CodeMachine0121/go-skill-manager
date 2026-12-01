@@ -154,9 +154,9 @@ func TestApplication_TakeInAndShare(t *testing.T) {
 	assert.Equal(t, s.path(".skills/my-notes"), s.linkTarget(".claude/skills/my-notes"))
 	assert.Equal(t, s.path(".skills/my-notes"), s.linkTarget(".agents/skills/my-notes"))
 	assert.Equal(t, s.path(".skills/my-notes"), s.linkTarget(".gemini/config/skills/my-notes"))
-	assert.Regexp(t, `my-notes\s+owned\s+✓\s+✓\s+✓`, listed)
+	assert.Regexp(t, `my-notes\s+■ library\s+✓\s+✓\s+✓`, listed)
 	assert.Contains(t, listed, "Not in library")
-	assert.Regexp(t, `pdf\s+·\s+●\s+·`, listed)
+	assert.Regexp(t, `pdf\s+● Codex\s+·\s+●\s+·`, listed)
 	assert.Contains(t, listed, "1 in library · 1 not in library")
 }
 
@@ -417,7 +417,7 @@ func TestApplication_List(t *testing.T) {
 	_, invalid := s.run("", "ls", "--missing", "cursor")
 
 	assert.Contains(t, plain, "note: prd: mentions tool names of one assistant: Bash (Claude Code)")
-	assert.Regexp(t, `prd\s+linked\s+·\s+⚠\s+·`, plain)
+	assert.Regexp(t, `prd\s+□ outside\s+·\s+⚠\s+·`, plain)
 	assert.Contains(t, missing, "prd")
 	assert.NotContains(t, missing, "clarify")
 	assert.Contains(t, has, "clarify")
