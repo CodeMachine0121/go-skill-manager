@@ -14,11 +14,12 @@ Keep every AI-assistant skill **once**, in `~/.skills`, and share it with **Clau
 - **Take in skills you already have** from any assistant, a local folder, or a plugin you are developing.
 - **Import skills from GitHub** (or any git repository) and pick which assistants get them.
 - **See which assistant has what** in one table, or in an interactive screen.
+- **Manage a plugin as a whole**: give it to an assistant, take it away, update or remove it in one step, with its automatic actions (hooks).
 - **Safe by design**: every change can be previewed, a failed change is rolled back, and skillmgr only ever removes links it created itself.
 
 ## Install
 
-Requires Go 1.27+ and `git`.
+Requires `git`. Installing with `go install` or building from source needs Go 1.27+.
 
 ```bash
 go install github.com/CodeMachine0121/go-skill-manager/cmd/skillmgr@latest
@@ -40,38 +41,52 @@ skillmgr add my-notes --assistants codex,antigravity
 skillmgr ls
 ```
 
-```text
-SKILL                 KIND       CLAUDE  CODEX  ANTIGRAVITY
-my-notes              owned      ✓       ✓      ✓
-prd                   linked     ✓       ✓      ·
-react-best-practices  owned      ✓       ·      ·
-
-Not in library (take one in with `skillmgr add <name>`):
-pdf    ·  ●  ·
-
-3 in library · 1 not in library   ✓ available  ● assistant's own  · absent  ⚠ unusable  ✗ broken
-```
+![skillmgr ls: every skill and which assistants can use it](docs/images/ls.png)
 
 Run `skillmgr` with no arguments in a terminal to open the interactive screen.
+
+## Interactive screen
+
+![The interactive screen: assistant tiles over the skills matrix](docs/images/tui-overview.png)
+
+Each row is a skill, each column an assistant; the selected skill opens in place to show where it lives and where it came from. Adopting, removing and unlinking everywhere show the plan and ask first.
+
+| Key | Does |
+|---|---|
+| `↑↓` `←→` | choose a skill and an assistant |
+| `space` / `a` / `u` | link or unlink the cell / link everywhere / unlink everywhere |
+| `enter` / `d` | adopt a skill into the library / remove it from the library |
+| `g` | import from a repository |
+| `U` | update plugins and repositories (checked in the background) |
+| `p` | the plugin card |
+| `/` `f` `?` `q` | filter, cycle what is shown, list every key, quit |
+
+The **plugin card** (`p`) lists every plugin the library holds skills from: plugins imported with skillmgr, and plugins an assistant installed once you take one of their skills in. Each cell counts how many of the plugin's skills that assistant has; `space` gives the plugin to the chosen assistant or takes it away, `d` removes it, `U` updates only it.
+
+![The plugin card: plugins × assistants, with the chosen plugin's details](docs/images/tui-plugins.png)
+
+The **import wizard** (`g`) takes a repository address, then lets you choose the plugins and skills to take in and the assistants that get them, and shows the plan before applying it.
+
+![The import wizard choosing skills from a repository](docs/images/tui-import.png)
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `skillmgr` / `skillmgr tui` | Interactive overview: assistant tiles over a skills matrix, the selected skill opened in place. `space` links/unlinks a cell, `a`/`u` link/unlink everywhere, `enter` adopts a skill (after showing the plan), `d` removes a hub skill (delete it, or return it to where it came from, after showing the plan), `g` opens the import wizard, `U` updates plugins and repositories (checked in the background; the status line says when updates are available), `p` opens the plugin card (each plugin with where it came from, its skills, how many each assistant has and its automatic actions; `space` gives the plugin to the chosen assistant or takes it away, `d` removes it, `U` updates only it), `/` filters, `f` cycles what is shown, `?` lists every key, `q` quits. |
+| `skillmgr` / `skillmgr tui` | The interactive screen (see above). |
 | `skillmgr ls` | Skills × assistants table. `--missing codex`, `--assistant codex`, `--unmanaged`, `--json`. |
-| `skillmgr add <name>` | Take in a skill an assistant already has. `--from <assistant>` when several have that name. |
-| `skillmgr add ./folder` | Take in the skills and slash commands in a folder (written as `./dir`, `/path` or `~/path`). They stay where they are. |
-| `skillmgr add <owner/repo \| url>` | Download a repository and import the skills you choose. Accepts `owner/repo`, `https://github.com/o/r[/tree/<branch>/<folder>]`, `git@host:o/r.git` and `file://` URLs. `--ref` picks a branch or tag. For a marketplace, you first choose its plugins (`--plugins tdd,review`), wherever each lives: in the same repository, another git repository or one folder of it. Skills are kept in a folder named after their plugin (`--plugin-as` picks another name). |
+| `skillmgr add <name>` | Take in a skill an assistant already has. `--from <assistant>` when several have that name, `--as <name>` to keep it under another name. |
+| `skillmgr add ./folder` | Take in the skills and slash commands in a folder (written as `./dir`, `/path` or `~/path`). They stay where they are. `--skills a,b` takes only those. |
+| `skillmgr add <owner/repo \| url>` | Download a repository and import the skills you choose. Accepts `owner/repo`, `https://github.com/o/r[/tree/<branch>/<folder>]`, `git@host:o/r.git` and `file://` URLs. `--ref` picks a branch or tag. For a marketplace, you first choose its plugins (`--plugins tdd,review`), wherever each lives: in the same repository, another git repository or one folder of it. `--skills a,b` picks skills without asking. Skills are kept in a folder named after their plugin (`--plugin-as` picks another name). |
 | `skillmgr add` | Pick from every assistant skill the library does not hold yet. |
-| `skillmgr link <skill> --to <assistants>` | Give a library skill to assistants (`claude`, `codex`, `antigravity` or `all`). `--plugin <plugin>` instead of a skill gives every skill of the plugin, with its automatic actions, in one change. |
+| `skillmgr link <skill> --to <assistants>` | Give a library skill to assistants (`claude`, `codex`, `antigravity` or `all`). `--plugin <plugin>` instead of a skill gives every skill of the plugin, with its automatic actions, in one change (a plain repository can also be named `owner/repo`). |
 | `skillmgr unlink <skill> --from <assistants>` | Take it away; it stays in the library. `--plugin <plugin>` takes away every skill of the plugin. |
 | `skillmgr remove <skill>` | Remove from the library and every assistant. `--restore` returns it to the assistant it came from instead of deleting it. `--plugin <plugin>` removes every skill of the plugin, its plugin folder and its automatic actions after one question (`--yes` skips it, `--dry-run` previews). |
-| `skillmgr update [skill]` | Refresh skills imported from repositories. Your own edits are kept unless you pass `--overwrite` (or answer "overwrite" when asked). Skills from a marketplace follow it: a plugin that moved or was fixed to another version is followed, one no longer listed is kept. |
+| `skillmgr update [skill]` | Refresh skills imported from repositories. Your own edits are kept unless you pass `--overwrite` (or answer "overwrite" when asked); `--keep` keeps them without asking. Skills from a marketplace follow it: a plugin that moved or was fixed to another version is followed, one no longer listed is kept. |
 | `skillmgr sync` | Rebuild skills made from slash commands whose command changed, and repair connections. |
 | `skillmgr regroup` | Move skills imported before plugin folders existed into their plugin's folder, with the plugin's shared files. Shows the plan first; your edits are kept. |
 
-Every command that changes something accepts `--dry-run`. `add` previews and asks before applying when you are at a terminal; `--yes` skips the question. In scripts (no terminal) skillmgr never waits for input: choices it cannot make safely fail with a message naming the flag to pass, and nothing is ever deleted without `--yes`.
+Every command that changes something accepts `--dry-run`, and `--assistants claude,codex` (or `all`) on `add` chooses who gets the new skills. `add` previews and asks before applying when you are at a terminal; `--yes` skips the question. In scripts (no terminal) skillmgr never waits for input: choices it cannot make safely fail with a message naming the flag to pass, and nothing is ever deleted without `--yes`.
 
 ## How skills enter the library
 
