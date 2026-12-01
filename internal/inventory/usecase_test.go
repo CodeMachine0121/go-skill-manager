@@ -54,6 +54,24 @@ func TestInventoryUseCase_Overview(t *testing.T) {
 	}, overview.Unmanaged)
 }
 
+func TestInventoryUseCase_OverviewNotesASkillAnAssistantLoadsTwice(t *testing.T) {
+	env := newEnvironment(t)
+	env.admit(t, "clarify", skillFile("clarify"), false, provider.Codex)
+	writeTree(t, env.path(".codex/skills/clarify"), map[string]string{"SKILL.md": skillFile("clarify")})
+	writeTree(t, env.path(".agents/skills/pdf"), map[string]string{"SKILL.md": skillFile("pdf")})
+	writeTree(t, env.path(".codex/skills/pdf"), map[string]string{"SKILL.md": skillFile("pdf")})
+
+	overview, err := env.useCase.Overview(context.Background(), OverviewRequest{})
+
+	require.NoError(t, err)
+	require.Len(t, overview.Library, 1)
+	assert.Equal(t, []string{"Codex finds it in 2 places and loads it twice: " + env.path(".agents/skills/clarify") + ", " + env.path(".codex/skills/clarify")},
+		overview.Library[0].Notes)
+	require.Len(t, overview.Unmanaged, 1)
+	assert.Equal(t, []string{"Codex finds it in 2 places and loads it twice: " + env.path(".agents/skills/pdf") + ", " + env.path(".codex/skills/pdf")},
+		overview.Unmanaged[0].Notes)
+}
+
 func TestInventoryUseCase_Filters(t *testing.T) {
 	env := newEnvironment(t)
 	env.admit(t, "clarify", skillFile("clarify"), false, provider.Codex)

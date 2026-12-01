@@ -42,7 +42,15 @@ func (useCase *InventoryUseCase) Overview(ctx context.Context, request OverviewR
 		held[librarySkill.Name] = true
 	}
 	unmanaged := map[string]RowDto{}
+	// places lists, per assistant and skill name, every folder the assistant loads that skill from.
+	places := map[provider.Assistant]map[string][]string{}
 	for _, presence := range presences {
+		if places[presence.Assistant] == nil {
+			places[presence.Assistant] = map[string][]string{}
+		}
+		if presence.Form != provider.FormBroken {
+			places[presence.Assistant][presence.Name] = append(places[presence.Assistant][presence.Name], presence.Path)
+		}
 		if useCase.catalog.PointsInto(presence, snapshot.Root) {
 			continue
 		}
@@ -74,6 +82,15 @@ func (useCase *InventoryUseCase) Overview(ctx context.Context, request OverviewR
 	}
 	for _, librarySkill := range snapshot.Skills {
 		overview.Library = append(overview.Library, useCase.libraryRow(librarySkill, own))
+	}
+	// An assistant that finds one name in two of its folders loads the skill twice.
+	for index := range overview.Library {
+		row := &overview.Library[index]
+		row.Notes = append(row.Notes, useCase.duplicateNotes(row.Name, places)...)
+	}
+	for name, row := range unmanaged {
+		row.Notes = append(row.Notes, useCase.duplicateNotes(name, places)...)
+		unmanaged[name] = row
 	}
 	for _, plugin := range snapshot.Plugins {
 		for _, status := range plugin.AutomaticActions {
@@ -120,6 +137,17 @@ func (useCase *InventoryUseCase) libraryRow(librarySkill hub.LibrarySkillDto, ow
 		row.States[assistant] = NewCellDomain(assistant, librarySkill, document.HasStatedName(), ownedByItself).State()
 	}
 	return row
+}
+
+// duplicateNotes says which assistants read skill name from more than one of their folders.
+func (useCase *InventoryUseCase) duplicateNotes(name string, places map[provider.Assistant]map[string][]string) []string {
+	notes := []string{}
+	for _, assistant := range useCase.catalog.Assistants() {
+		if paths := places[assistant][name]; len(paths) > 1 {
+			notes = append(notes, fmt.Sprintf("%s finds it in %d places and loads it twice: %s", assistant.DisplayName(), len(paths), strings.Join(paths, ", ")))
+		}
+	}
+	return notes
 }
 
 func filtered(rows []RowDto, request OverviewRequest) []RowDto {

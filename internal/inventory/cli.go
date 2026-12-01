@@ -100,6 +100,9 @@ func (presenter OverviewPresenter) Present(overview OverviewDto) error {
 	}
 	for _, row := range overview.Unmanaged {
 		presenter.table.Row(presenter.cells(row, overview.Assistants)...)
+		for _, note := range row.Notes {
+			notes = append(notes, "note: "+row.Name+": "+note)
+		}
 	}
 	if err := presenter.table.Flush(); err != nil {
 		return err
