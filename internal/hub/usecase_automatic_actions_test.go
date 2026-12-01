@@ -469,3 +469,26 @@ func TestLibraryDomain_RecordAutomaticActionsOfAnUnknownFolder(t *testing.T) {
 
 	assert.Empty(t, library.PluginNames())
 }
+
+func TestLibraryUseCase_AutomaticActionsKeepTheDevelopersSettingsAsWritten(t *testing.T) {
+	env := newEnvironment(t, RegistryRecord{}).withAutomaticActions()
+	root := sddPluginWithHooks(t, env, reviewHooks)
+	developer := "{\n    \"permissions\": {\"allow\": [\"Bash(make check && make test)\"]},\n    \"model\": \"opus\"\n}\n"
+	writeTree(t, env.home, map[string]string{".claude/settings.json": developer})
+	settings := env.path(".claude/settings.json")
+	require.NoError(t, os.Chmod(settings, 0o600))
+
+	admitSdd(t, env, root, "clarify", provider.Claude)
+	given := readFile(t, settings)
+	_, err := env.reloaded(t).withAutomaticActions().useCase.Disconnect(context.Background(),
+		DisconnectionRequest{Skill: "clarify", Assistants: []provider.Assistant{provider.Claude}})
+	require.NoError(t, err)
+
+	assert.True(t, strings.HasPrefix(given, "{\n    \"permissions\": {\"allow\": [\"Bash(make check && make test)\"]},\n    \"model\": \"opus\",\n    \"hooks\": {"),
+		"the developer's members keep their order, spacing and characters; the hooks follow them")
+	assert.Contains(t, given, "scripts/review.py")
+	assert.Equal(t, developer, readFile(t, settings), "taking the plugin away gives the file back as it was written")
+	info, err := os.Stat(settings)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}

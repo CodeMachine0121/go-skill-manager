@@ -120,13 +120,16 @@ func (form AntigravityAutomaticActionForm) Apply(settings []byte, plugin PluginL
 		spec[moment] = mustMarshal(handlers)
 	}
 	desiredFingerprint := ""
+	var raw json.RawMessage
 	if len(spec) > 0 {
-		raw := mustMarshal(spec)
-		file[key] = raw
+		raw = mustMarshal(spec)
 		desiredFingerprint = canonicalFingerprint(raw)
 	}
-	content, _ := json.MarshalIndent(file, "", "  ")
-	return AppliedActionsVo{Settings: append(content, '\n'), CurrentFingerprint: currentFingerprint,
+	content, err := settingsFileVo{content: settings}.With(key, raw)
+	if err != nil {
+		return AppliedActionsVo{}, err
+	}
+	return AppliedActionsVo{Settings: content, CurrentFingerprint: currentFingerprint,
 		DesiredFingerprint: desiredFingerprint, NotRunnable: notRunnable}, nil
 }
 

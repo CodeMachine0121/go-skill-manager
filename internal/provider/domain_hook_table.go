@@ -13,13 +13,14 @@ import (
 // {"hooks": {"<Moment>": [{"matcher": "...", "hooks": [{"type": "command", "command": "...", "timeout": 1}]}]}}.
 // Every other key, and every entry the library did not write, is kept as it is.
 type hookTableDomain struct {
-	top   map[string]json.RawMessage
-	hooks map[string][]map[string]json.RawMessage
+	content []byte
+	top     map[string]json.RawMessage
+	hooks   map[string][]map[string]json.RawMessage
 }
 
 // newHookTableDomain reads settings content; empty content is an empty file.
 func newHookTableDomain(content []byte) (*hookTableDomain, error) {
-	table := &hookTableDomain{top: map[string]json.RawMessage{}, hooks: map[string][]map[string]json.RawMessage{}}
+	table := &hookTableDomain{content: content, top: map[string]json.RawMessage{}, hooks: map[string][]map[string]json.RawMessage{}}
 	if len(bytes.TrimSpace(content)) == 0 {
 		return table, nil
 	}
@@ -137,15 +138,24 @@ func (table *hookTableDomain) PluginsUnder(libraryRoot string) []string {
 	return table.Marked(PluginRootVariable + "='" + libraryRoot + string(filepath.Separator))
 }
 
-// Bytes writes the settings back, indented with two spaces.
+// Bytes writes the settings back: only the hooks member changes, every other byte stays as the developer wrote it.
 func (table *hookTableDomain) Bytes() []byte {
-	if len(table.hooks) == 0 {
-		delete(table.top, "hooks")
-	} else {
-		table.top["hooks"] = mustMarshal(table.hooks)
+	var hooks json.RawMessage
+	if len(table.hooks) > 0 {
+		hooks = mustMarshal(table.hooks)
 	}
-	content, _ := json.MarshalIndent(table.top, "", "  ")
-	return append(content, '\n')
+	content, err := settingsFileVo{content: table.content}.With("hooks", hooks)
+	if err != nil {
+		// The content was read as a JSON object already, so it can always be edited; write it whole if not.
+		if len(hooks) > 0 {
+			table.top["hooks"] = hooks
+		} else {
+			delete(table.top, "hooks")
+		}
+		content, _ = json.MarshalIndent(table.top, "", "  ")
+		return append(content, '\n')
+	}
+	return content
 }
 
 // mustMarshal encodes values that are always encodable: strings, numbers, typed handlers and decoded JSON.

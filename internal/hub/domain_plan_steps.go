@@ -419,18 +419,12 @@ func (step rewriteSettingsStep) apply() error {
 		}
 		*step.createdDirectory = directory
 	}
-	if err := os.WriteFile(step.path, step.content, fileMode); err != nil {
-		return fmt.Errorf("write %s: %w", step.path, err)
-	}
-	return nil
+	return step.write(step.content)
 }
 
 func (step rewriteSettingsStep) undo() error {
 	if step.existed {
-		if err := os.WriteFile(step.path, step.expected, fileMode); err != nil {
-			return fmt.Errorf("restore %s: %w", step.path, err)
-		}
-		return nil
+		return step.write(step.expected)
 	}
 	if err := removeAll(step.path); err != nil {
 		return err
@@ -443,4 +437,34 @@ func (step rewriteSettingsStep) undo() error {
 
 func (step rewriteSettingsStep) describe() string {
 	return step.description
+}
+
+// write replaces the settings file in one rename, so a crash never leaves the developer's settings cut short; the
+// file keeps its permissions.
+func (step rewriteSettingsStep) write(content []byte) error {
+	mode := os.FileMode(fileMode)
+	if info, err := os.Stat(step.path); err == nil {
+		mode = info.Mode().Perm()
+		// A file the developer made read-only stays theirs: a rename would replace it regardless.
+		file, err := os.OpenFile(step.path, os.O_WRONLY, 0)
+		if err != nil {
+			return fmt.Errorf("write %s: %w", step.path, err)
+		}
+		_ = file.Close()
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(step.path), "."+filepath.Base(step.path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("write %s: %w", step.path, err)
+	}
+	defer func() { _ = os.Remove(temporary.Name()) }()
+	_, writeErr := temporary.Write(content)
+	syncErr := temporary.Sync()
+	closeErr := temporary.Close()
+	if err := errors.Join(writeErr, syncErr, closeErr, os.Chmod(temporary.Name(), mode)); err != nil {
+		return fmt.Errorf("write %s: %w", step.path, err)
+	}
+	if err := os.Rename(temporary.Name(), step.path); err != nil {
+		return fmt.Errorf("write %s: %w", step.path, err)
+	}
+	return nil
 }
