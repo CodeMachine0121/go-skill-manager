@@ -119,8 +119,10 @@ func (model Model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 			return model, nil
 		}
 		model.dialog = newPlanDialog(message.title, message.report, model.shortPath)
-		apply := message.apply
-		model.dialog.confirm = func(current Model, _ int) (Model, tea.Cmd) { return current.start("Working…", current.run(apply)) }
+		apply, outcome := message.apply, message.outcome
+		model.dialog.confirm = func(current Model, _ int) (Model, tea.Cmd) {
+			return current.start("Working…", current.run(outcome, apply))
+		}
 		return model, nil
 	case sourcesMsg:
 		return model.receiveSources(message)
@@ -265,7 +267,7 @@ func (model Model) driveWizard(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case wizard.apply != nil:
 		model.wizard = importModel{}
-		return model.start("Importing…", model.run(wizard.apply))
+		return model.start("Importing…", model.run("", wizard.apply))
 	case !wizard.open:
 		model.wizard = importModel{}
 		model.status = statusVo{text: "Import cancelled; nothing changed", tone: toneInfo}
@@ -293,11 +295,11 @@ func (model Model) toggle() (tea.Model, tea.Cmd) {
 		model.status = statusVo{text: fmt.Sprintf("%s has its own %s; it is left alone", assistant.DisplayName, name), tone: toneInfo}
 		return model, nil
 	case state == inventory.StateAvailable, state == inventory.StateBroken:
-		return model.start("Unlinking…", model.run(func() (hub.ChangeReportDto, error) {
+		return model.start("Unlinking…", model.run("", func() (hub.ChangeReportDto, error) {
 			return model.dependencies.Library.Disconnect(model.ctx, hub.DisconnectionRequest{Skill: name, Assistants: []provider.Assistant{assistant.Key}})
 		}))
 	}
-	return model.start("Linking…", model.run(func() (hub.ChangeReportDto, error) {
+	return model.start("Linking…", model.run("", func() (hub.ChangeReportDto, error) {
 		return model.dependencies.Library.Connect(model.ctx, hub.ConnectionRequest{Skill: name, Assistants: []provider.Assistant{assistant.Key}})
 	}))
 }
@@ -313,7 +315,7 @@ func (model Model) connectEverywhere() (tea.Model, tea.Cmd) {
 		model.status = statusVo{text: selected.row.Name + " is already linked wherever it can be", tone: toneInfo}
 		return model, nil
 	}
-	return model.start("Linking…", model.run(func() (hub.ChangeReportDto, error) {
+	return model.start("Linking…", model.run("", func() (hub.ChangeReportDto, error) {
 		return model.dependencies.Library.Connect(model.ctx, hub.ConnectionRequest{Skill: selected.row.Name, Assistants: assistants})
 	}))
 }
@@ -329,7 +331,7 @@ func (model Model) disconnectEverywhere() (tea.Model, tea.Cmd) {
 		model.status = statusVo{text: selected.row.Name + " is not linked anywhere", tone: toneInfo}
 		return model, nil
 	}
-	return model.start("Planning…", model.plan(fmt.Sprintf("Unlink %s from %d assistants?", selected.row.Name, len(assistants)),
+	return model.start("Planning…", model.plan(fmt.Sprintf("Unlink %s from %d assistants?", selected.row.Name, len(assistants)), "",
 		func(dryRun bool) (hub.ChangeReportDto, error) {
 			return model.dependencies.Library.Disconnect(model.ctx, hub.DisconnectionRequest{Skill: selected.row.Name, Assistants: assistants, DryRun: dryRun})
 		}))
@@ -359,7 +361,7 @@ func (model Model) remove() (tea.Model, tea.Cmd) {
 			if restore {
 				title = "Return " + name + " to where it came from?"
 			}
-			return current.start("Planning…", current.plan(title, func(dryRun bool) (hub.ChangeReportDto, error) {
+			return current.start("Planning…", current.plan(title, "", func(dryRun bool) (hub.ChangeReportDto, error) {
 				return current.dependencies.Library.Remove(current.ctx, hub.RemovalRequest{Skill: name, Restore: restore, Confirmed: true, DryRun: dryRun})
 			}))
 		},
@@ -407,7 +409,7 @@ func (model Model) resolved(message resolvedMsg) (tea.Model, tea.Cmd) {
 }
 
 func (model Model) planAdoption(candidate adoption.CandidateDto) (Model, tea.Cmd) {
-	return model.start("Planning…", model.plan("Adopt "+candidate.Name+" into the hub?", func(dryRun bool) (hub.ChangeReportDto, error) {
+	return model.start("Planning…", model.plan("Adopt "+candidate.Name+" into the hub?", "", func(dryRun bool) (hub.ChangeReportDto, error) {
 		return model.dependencies.Adoption.Adopt(model.ctx, adoption.AdoptionRequest{Candidates: []adoption.CandidateDto{candidate}, DryRun: dryRun})
 	}))
 }
@@ -418,16 +420,19 @@ func (model Model) start(what string, command tea.Cmd) (Model, tea.Cmd) {
 	return model, tea.Batch(command, model.spinner.Tick)
 }
 
-// plan previews a change; the preview comes back as a plannedMsg that opens a confirmation card.
-func (model Model) plan(title string, change func(dryRun bool) (hub.ChangeReportDto, error)) tea.Cmd {
+// plan previews a change; the preview comes back as a plannedMsg that opens a confirmation card. outcome, when not
+// empty, is what the status line says once the change is made.
+func (model Model) plan(title, outcome string, change func(dryRun bool) (hub.ChangeReportDto, error)) tea.Cmd {
 	return func() tea.Msg {
 		report, err := change(true)
-		return plannedMsg{title: title, report: report, err: err, apply: func() (hub.ChangeReportDto, error) { return change(false) }}
+		return plannedMsg{title: title, outcome: outcome, report: report, err: err,
+			apply: func() (hub.ChangeReportDto, error) { return change(false) }}
 	}
 }
 
-// run performs an action in the background and reports its outcome in the status line.
-func (model Model) run(action func() (hub.ChangeReportDto, error)) tea.Cmd {
+// run performs an action in the background and reports its outcome in the status line: the outcome given with the
+// number of changes, or else the changes themselves.
+func (model Model) run(outcome string, action func() (hub.ChangeReportDto, error)) tea.Cmd {
 	return func() tea.Msg {
 		report, err := action()
 		switch {
@@ -437,6 +442,10 @@ func (model Model) run(action func() (hub.ChangeReportDto, error)) tea.Cmd {
 			return actionMsg{status: statusVo{text: model.shortPath(report.Skipped[0].Reason), tone: toneError}}
 		case len(report.Changes) == 0:
 			return actionMsg{status: statusVo{text: "Nothing changed", tone: toneInfo}}
+		case outcome != "" && len(report.Changes) == 1:
+			return actionMsg{status: statusVo{text: outcome + " · 1 change", tone: toneSuccess}}
+		case outcome != "":
+			return actionMsg{status: statusVo{text: fmt.Sprintf("%s · %d changes", outcome, len(report.Changes)), tone: toneSuccess}}
 		case len(report.Changes) == 1:
 			return actionMsg{status: statusVo{text: model.shortPath(report.Changes[0]), tone: toneSuccess}}
 		default:

@@ -353,7 +353,13 @@ pdf                                ·       ●      ·
 - Linked skill、由 slash command 產生的 skill，屬於包含它的 plugin 資料夾（有 plugin manifest 的資料夾）。
 - 從 assistant 收編、或來自不是 plugin 的資料夾的 skill，不屬於任何 plugin，不列出。
 
-**卡片內容**：每個 plugin 一列 —— 名稱、來源（marketplace、`owner/repo`、`installed in <assistant>` 或資料夾路徑）、skills（單獨存放的標 `(held alone)`）、每個 provider 有幾個（如 `Claude Code 2/2`、`Codex 0/2`）以及自動動作狀態。沒有 plugin 時顯示 `No plugins in the library — press g to import one`。
+**卡片內容**：上方是 plugin × provider 的表格，下方是選定 plugin 的詳情。
+
+- **表格**：每個 plugin 一列 —— 名稱、來源（marketplace、`owner/repo`、`installed in <assistant>` 或資料夾路徑），以及每個 provider 一格，顯示它有該 plugin 的幾個 skill：`● 2/2` 全部（與矩陣的 linked 同色）、`◐ 1/2` 部分、`○ 0/2` 沒有；自動動作在該 provider 不會執行時，格子後加 `!`。選定的列加深底色、選定的格子以強調色反白。卡片寬度不足時省略來源欄（來源仍在詳情）。標題列右側顯示 plugin 與 skill 總數。
+- **詳情**：`from` 來源與更新狀態（背景檢查結果：`↑ update available`、`✓ up to date`、`✗ cannot be reached`；未檢查或無法從 repository 更新時不顯示）、`kept` plugin 資料夾或 `held alone`、`skills` 全部 skill（plugin 資料夾之外單獨存放的標 `(held alone)`）、`actions` 各 provider 的自動動作狀態（不會執行時附上動作與原因）。
+- **狀態列與按鍵**：動作完成後以一句話總結（`✓ Gave sdd-skills to Codex · 3 changes`）；按鍵列說明 `space` 對選定格子的作用（`give to Codex (2 skills)` 或 `take away from Claude Code`）。
+
+沒有 plugin 時顯示 `No plugins in the library — press g to import one`。
 
 | 按鍵 | 作用 |
 |---|---|

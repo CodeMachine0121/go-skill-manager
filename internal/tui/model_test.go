@@ -640,13 +640,21 @@ func TestScreen_StatusSummaries(t *testing.T) {
 	s := newScreen(t, nil)
 	model := s.model.(Model)
 
-	nothing := model.run(func() (hub.ChangeReportDto, error) { return hub.ChangeReportDto{}, nil })().(actionMsg)
-	several := model.run(func() (hub.ChangeReportDto, error) {
+	three := func() (hub.ChangeReportDto, error) {
 		return hub.ChangeReportDto{Changes: []string{"first", "second", "third"}}, nil
+	}
+
+	nothing := model.run("", func() (hub.ChangeReportDto, error) { return hub.ChangeReportDto{}, nil })().(actionMsg)
+	several := model.run("", three)().(actionMsg)
+	summarised := model.run("Gave kit to Codex", three)().(actionMsg)
+	one := model.run("Gave kit to Codex", func() (hub.ChangeReportDto, error) {
+		return hub.ChangeReportDto{Changes: []string{"first"}}, nil
 	})().(actionMsg)
 
 	assert.Equal(t, statusVo{text: "Nothing changed", tone: toneInfo}, nothing.status)
 	assert.Equal(t, statusVo{text: "first (and 2 more changes)", tone: toneSuccess}, several.status)
+	assert.Equal(t, statusVo{text: "Gave kit to Codex · 3 changes", tone: toneSuccess}, summarised.status)
+	assert.Equal(t, statusVo{text: "Gave kit to Codex · 1 change", tone: toneSuccess}, one.status)
 }
 
 func TestScreen_Quit(t *testing.T) {

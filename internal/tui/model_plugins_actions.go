@@ -30,12 +30,14 @@ func (model Model) giveOrTakeAway() (tea.Model, tea.Cmd) {
 	request := plugins.PluginAssistantsRequest{Plugin: plugin.Key, Assistants: []provider.Assistant{assistant.Key}}
 	if plugin.Given[assistant.Key] == len(plugin.Skills) {
 		return model.start("Planning…", model.plan(fmt.Sprintf("Take %s away from %s?", plugin.Name, assistant.DisplayName),
+			fmt.Sprintf("Took %s away from %s", plugin.Name, assistant.DisplayName),
 			func(dryRun bool) (hub.ChangeReportDto, error) {
 				request.DryRun = dryRun
 				return model.dependencies.Plugins.TakeAway(model.ctx, request)
 			}))
 	}
 	return model.start("Planning…", model.plan(fmt.Sprintf("Give %s to %s?", plugin.Name, assistant.DisplayName),
+		fmt.Sprintf("Gave %s to %s", plugin.Name, assistant.DisplayName),
 		func(dryRun bool) (hub.ChangeReportDto, error) {
 			request.DryRun = dryRun
 			return model.dependencies.Plugins.Give(model.ctx, request)
@@ -49,7 +51,7 @@ func (model Model) removePlugin() (tea.Model, tea.Cmd) {
 		return model, nil
 	}
 	title := fmt.Sprintf("Remove %s and its %d skills from the library and from every assistant?", plugin.Name, len(plugin.Skills))
-	return model.start("Planning…", model.plan(title, func(dryRun bool) (hub.ChangeReportDto, error) {
+	return model.start("Planning…", model.plan(title, "Removed "+plugin.Name, func(dryRun bool) (hub.ChangeReportDto, error) {
 		return model.dependencies.Plugins.Remove(model.ctx, plugins.PluginRequest{Plugin: plugin.Key, Confirmed: true, DryRun: dryRun})
 	}))
 }

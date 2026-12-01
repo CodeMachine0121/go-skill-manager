@@ -22,13 +22,55 @@ func TestScreen_PluginCardListsThePlugins(t *testing.T) {
 	card := s.view()
 
 	assert.Contains(t, card, "Plugins")
-	assert.Regexp(t, `sdd-skills\s+alice/market`, card)
-	assert.Contains(t, card, "clarify, prd")
-	assert.Contains(t, card, "Claude Code 2/2")
-	assert.Contains(t, card, "Codex 0/2")
-	assert.Regexp(t, `tools\s+installed in Claude Code`, card)
-	assert.Contains(t, card, "setup")
-	assert.Contains(t, card, "Claude Code 0/1")
+	assert.Contains(t, card, "2 plugins · 3 skills")
+	assert.Regexp(t, `PLUGIN\s+SOURCE\s+CLAUDE CODE\s+CODEX\s+ANTIGRAVITY`, card)
+	assert.Regexp(t, `sdd-skills\s+alice/market\s+● 2/2\s+○ 0/2\s+○ 0/2`, card)
+	assert.Regexp(t, `tools\s+installed in Claude Code\s+○ 0/1\s+○ 0/1\s+○ 0/1`, card)
+	assert.Contains(t, card, "── sdd-skills")
+	assert.Contains(t, card, "plugin folder sdd-skills")
+	assert.Regexp(t, `skills\s+clarify · prd`, card)
+}
+
+func TestScreen_PluginCardShowsTheChosenPluginsDetails(t *testing.T) {
+	s := newScreen(t, nil)
+	s.resize(120, 40)
+	s.sdd(provider.Claude)
+	s.tools()
+
+	s.press("p", "down")
+	card := s.view()
+
+	assert.Contains(t, card, "── tools")
+	assert.Regexp(t, `from\s+installed in Claude Code`, card)
+	assert.Regexp(t, `skills\s+setup`, card)
+	assert.NotContains(t, card, "── sdd-skills")
+}
+
+func TestScreen_PluginCardSaysWhatSpaceWouldDo(t *testing.T) {
+	s := newScreen(t, nil)
+	s.resize(120, 40)
+	s.sdd(provider.Claude)
+
+	s.press("p")
+	onClaude := s.view()
+	s.press("right")
+	onCodex := s.view()
+
+	assert.Contains(t, onClaude, "take away from Claude Code")
+	assert.Contains(t, onCodex, "give to Codex (2 skills)")
+}
+
+func TestScreen_PluginCardDropsTheSourceWhenNarrow(t *testing.T) {
+	s := newScreen(t, nil)
+	s.resize(80, 40)
+	s.sdd(provider.Claude)
+
+	s.press("p")
+	card := s.view()
+
+	assert.NotContains(t, card, "SOURCE")
+	assert.Regexp(t, `sdd-skills\s+● 2/2`, card)
+	assert.Regexp(t, `from\s+alice/market`, card, "the source moves to the details")
 }
 
 func TestScreen_PluginCardMarksSkillsHeldAlone(t *testing.T) {
@@ -39,7 +81,8 @@ func TestScreen_PluginCardMarksSkillsHeldAlone(t *testing.T) {
 	s.press("p")
 
 	assert.Regexp(t, `kit\s+team/kit`, s.view())
-	assert.Contains(t, s.view(), "review (held alone)")
+	assert.Regexp(t, `kept\s+held alone`, s.view())
+	assert.Regexp(t, `skills\s+review`, s.view())
 }
 
 func TestScreen_PluginCardWithNoPlugins(t *testing.T) {
@@ -104,8 +147,23 @@ func TestScreen_PluginCardStates(t *testing.T) {
 				AutomaticActions: []hub.AutomaticActionStatusDto{{Assistant: provider.Claude, State: hub.AutomaticActionsOn}}}}}
 		})
 
-		assert.Contains(t, s.view(), "Claude Code 1/1 · actions on")
-		assert.Contains(t, s.view(), "Codex 0/1")
-		assert.NotContains(t, s.view(), "Codex 0/1 · actions")
+		assert.Regexp(t, `actions\s+Claude Code on`, s.view())
+		assert.NotContains(t, s.view(), "Codex on")
+	})
+
+	t.Run("marks an assistant where the plugin's automatic actions will not run", func(t *testing.T) {
+		s := newScreen(t, nil)
+		s.resize(120, 40)
+		s.press("p")
+
+		s.settle(func() tea.Msg {
+			return pluginsMsg{plugins: []plugins.PluginDto{{Key: "k", Name: "sdd-skills", Skills: []string{"clarify"},
+				Given: map[provider.Assistant]int{provider.Codex: 1},
+				AutomaticActions: []hub.AutomaticActionStatusDto{{Assistant: provider.Codex, State: hub.AutomaticActionsWillNotRun,
+					Action: "format on save", Reason: "Codex has no matching event"}}}}}
+		})
+
+		assert.Regexp(t, `● 1/1 !`, s.view())
+		assert.Contains(t, s.view(), "Codex ! will not run: format on save: Codex has no matching event")
 	})
 }

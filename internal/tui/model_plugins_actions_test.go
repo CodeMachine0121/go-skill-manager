@@ -56,13 +56,15 @@ func TestScreen_PluginCardGivesAndTakesAway(t *testing.T) {
 	s.press("y")
 
 	assert.Contains(t, giving, "Give sdd-skills to Codex?")
-	assert.Contains(t, given, "Codex 2/2")
+	assert.Regexp(t, `sdd-skills\s+alice/market\s+● 2/2\s+● 2/2`, given)
+	assert.Contains(t, given, "✓ Gave sdd-skills to Codex · ")
 	assert.Equal(t, filepath.Join(s.home, ".skills/sdd-skills/skills/prd"), s.linkTarget(".agents/skills/prd"))
 	assert.Contains(t, takingAway, "Take sdd-skills away from Claude Code?")
 	assert.False(t, s.exists(".claude/skills/clarify"))
 	assert.False(t, s.exists(".claude/skills/prd"))
 	assert.True(t, s.inLibrary("clarify"))
-	assert.Contains(t, s.view(), "Claude Code 0/2")
+	assert.Regexp(t, `sdd-skills\s+alice/market\s+○ 0/2\s+● 2/2`, s.view())
+	assert.Contains(t, s.view(), "✓ Took sdd-skills away from Claude Code · ")
 }
 
 func TestScreen_PluginCardKeysWithNoPlugin(t *testing.T) {

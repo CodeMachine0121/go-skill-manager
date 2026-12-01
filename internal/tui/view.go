@@ -27,6 +27,7 @@ const (
 func (model Model) View() string {
 	screen := model.screen()
 	var content string
+	width := model.cardWidth()
 	switch {
 	case model.help:
 		content = model.helpView(model.cardWidth() - 4)
@@ -37,11 +38,12 @@ func (model Model) View() string {
 	case model.updater.open:
 		content = model.updater.view(model.cardWidth()-4, model.spinner.View(), model.checks)
 	case model.plugins.open:
-		content = model.plugins.view(model.cardWidth()-4, model.overview.Assistants, model.status, model.shortPath)
+		width = model.wideCardWidth()
+		content = model.plugins.view(width-4, model.overview.Assistants, model.status, model.checks, model.shortPath)
 	default:
 		return screen
 	}
-	card := strings.Split(cardStyle.Width(model.cardWidth()).Render(content), "\n")
+	card := strings.Split(cardStyle.Width(width).Render(content), "\n")
 	cardWidth := lipgloss.Width(card[0])
 	lines := strings.Split(screen, "\n")
 	left := max((model.width-cardWidth)/2, 0)
@@ -450,6 +452,11 @@ func (model Model) nameWidth() int {
 
 func (model Model) cardWidth() int {
 	return max(min(model.width-6, 76), 30)
+}
+
+// wideCardWidth is the width of a card that holds a table, such as the plugin card.
+func (model Model) wideCardWidth() int {
+	return max(min(model.width-6, 96), 30)
 }
 
 // fill pads a line to the screen's width in the row's background.

@@ -102,10 +102,12 @@ type resolvedMsg struct {
 
 // plannedMsg carries the preview of a change; apply makes it for real.
 type plannedMsg struct {
-	title  string
-	report hub.ChangeReportDto
-	err    error
-	apply  func() (hub.ChangeReportDto, error)
+	title string
+	// outcome is what the status line says once the change is made; empty to list the changes instead.
+	outcome string
+	report  hub.ChangeReportDto
+	err     error
+	apply   func() (hub.ChangeReportDto, error)
 }
 
 type fetchedMsg struct {
