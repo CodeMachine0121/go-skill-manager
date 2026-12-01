@@ -6,7 +6,7 @@
 
 1. **Only delete or replace what the registry says we created.** Every symlink `skillmgr` creates is recorded in `managedLinks` (see `DESIGN.md` §2.2). `unlink`, `remove` and `sync` act only on entries in that list.
 2. **An unmanaged item at a target path is an error, not something to overwrite.** Report it and skip.
-3. **Never move files out of a git repository or a provider-installed plugin.** Those become `linked` skills. Detect a git repository by walking up for `.git`.
+3. **Never move a folder the developer named (`add ./folder`), a folder an assistant link points to, or a provider-installed plugin.** Those become `linked` (or copied) skills. A real folder in an assistant's skill folder is the exception: it always moves into the hub whole, `.git` and all, and a link takes its place — also when the assistant folder is in a repository such as dotfiles, which then sees the folder become a link.
 4. **Never edit a `linked` skill's files.** They belong to another repository. Report incompatibilities instead.
 
 ## Moves

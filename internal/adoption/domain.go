@@ -44,12 +44,10 @@ func (domain CandidateDomain) placed(assistants []provider.Assistant, as string)
 	admission := hub.AdmissionVo{Name: candidate.Name, As: as, Source: candidate.Path, Assistants: assistants}
 	switch candidate.Form {
 	case FormStandalone:
+		// A real folder in an assistant's skill folder always moves into the library, whole: a folder that is a
+		// repository of its own keeps its .git and goes on as a project there, and one inside a repository (such as
+		// dotfiles) leaves a link behind in that repository. The assistant keeps the skill through that link.
 		admission.Origin = hub.OriginVo{Type: hub.OriginAssistant, Assistant: candidate.Assistant, Path: candidate.Path}
-		if skill.NewFolderDomain(candidate.Path).InsideVersionControl() {
-			admission.Placement = hub.PlacementLink
-			admission.Assistants = without(assistants, candidate.Assistant)
-			return admission, nil
-		}
 		admission.Placement = hub.PlacementMove
 		admission.OriginAssistant = candidate.Assistant
 		admission.OriginPath = candidate.Path

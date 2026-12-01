@@ -73,16 +73,38 @@ func TestAdoptionUseCase_ProjectSkillStaysInTheProject(t *testing.T) {
 	assert.Equal(t, "linked", env.saved(t).Skills["prd"].Kind)
 }
 
-func TestAdoptionUseCase_RealFolderInsideAVersionControlledAssistantFolderIsLinked(t *testing.T) {
-	env := newEnvironment(t)
-	writeTree(t, env.path(".claude"), map[string]string{".git/HEAD": "ref", "skills/dotfile-skill/SKILL.md": skillFile("dotfile-skill")})
+func TestAdoptionUseCase_RealFolderInAVersionControlledAssistantFolderMovesIntoTheLibrary(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+	}{
+		{name: "an assistant folder kept in a dotfiles repository",
+			files: map[string]string{".git/HEAD": "ref", "skills/dotfile-skill/SKILL.md": skillFile("dotfile-skill")}},
+		{name: "a skill folder that is a repository of its own",
+			files: map[string]string{"skills/dotfile-skill/.git/HEAD": "ref", "skills/dotfile-skill/SKILL.md": skillFile("dotfile-skill")}},
+	}
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			env := newEnvironment(t)
+			writeTree(t, env.path(".claude"), testCase.files)
 
-	_, err := adoptByName(t, env, "dotfile-skill", provider.Claude, provider.Codex)
+			_, err := adoptByName(t, env, "dotfile-skill", provider.Claude, provider.Codex)
 
-	require.NoError(t, err)
-	assert.True(t, isRealDirectory(env.path(".claude/skills/dotfile-skill")))
-	assert.Equal(t, resolved(t, env.path(".claude/skills/dotfile-skill")), linkTarget(t, filepath.Join(env.library, "dotfile-skill")))
-	assert.Equal(t, []hub.ConnectionRecord{{Skill: "dotfile-skill", Assistant: "codex", Path: env.path(".agents/skills/dotfile-skill")}}, env.saved(t).Connections)
+			require.NoError(t, err)
+			inLibrary := filepath.Join(env.library, "dotfile-skill")
+			assert.True(t, isRealDirectory(inLibrary), "the skill's content lives in the library")
+			assert.Equal(t, skillFile("dotfile-skill"), readFile(t, filepath.Join(inLibrary, "SKILL.md")))
+			assert.Equal(t, inLibrary, linkTarget(t, env.path(".claude/skills/dotfile-skill")), "Claude keeps it through a link")
+			assert.Equal(t, "owned", env.saved(t).Skills["dotfile-skill"].Kind)
+			assert.ElementsMatch(t, []hub.ConnectionRecord{
+				{Skill: "dotfile-skill", Assistant: "claude", Path: env.path(".claude/skills/dotfile-skill")},
+				{Skill: "dotfile-skill", Assistant: "codex", Path: env.path(".agents/skills/dotfile-skill")},
+			}, env.saved(t).Connections)
+			if _, ownRepository := testCase.files["skills/dotfile-skill/.git/HEAD"]; ownRepository {
+				assert.Equal(t, "ref", readFile(t, filepath.Join(inLibrary, ".git/HEAD")), "a repository moves with its history")
+			}
+		})
+	}
 }
 
 func TestAdoptionUseCase_BundleSkillIsCopied(t *testing.T) {

@@ -35,13 +35,6 @@ func TestFolderDomain_IOFailures(t *testing.T) {
 	assert.Error(t, rightErr)
 }
 
-func TestFolderDomain_InsideVersionControlOfMissingFolder(t *testing.T) {
-	root := t.TempDir()
-	writeTree(t, root, map[string]string{".git/HEAD": "x"})
-
-	assert.True(t, NewFolderDomain(filepath.Join(root, "not-yet-created")).InsideVersionControl())
-}
-
 func TestSourceTreeDomain_IOFailures(t *testing.T) {
 	tests := []struct {
 		name    string

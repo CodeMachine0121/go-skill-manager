@@ -49,7 +49,7 @@ Run `skillmgr` with no arguments in a terminal to open the interactive screen.
 
 ![The interactive screen: assistant tiles over the skills matrix](docs/images/tui-overview.png)
 
-Each row is a skill, each column an assistant; the selected skill opens in place to show where it lives and where it came from. The column after the name says where a skill's content is stored: **■ library** (in `~/.skills`; assistants see links to it), **□** a folder of its own outside the library (a project or a plugin you are developing), or **●** an assistant's own folder (a skill not taken in yet, or one linked where it is because that folder is under version control). Adopting, removing and unlinking everywhere show the plan and ask first.
+Each row is a skill, each column an assistant; the selected skill opens in place to show where it lives and where it came from. The column after the name says where a skill's content is stored: **■ library** (in `~/.skills`; assistants see links to it), **□** a folder of its own outside the library (a project or a plugin you are developing), or **●** an assistant's own folder (a skill not taken in yet). Adopting, removing and unlinking everywhere show the plan and ask first.
 
 | Key | Does |
 |---|---|
@@ -92,9 +92,9 @@ Every command that changes something accepts `--dry-run`, and `--assistants clau
 
 | Where the skill is | What skillmgr does | Kind |
 |---|---|---|
-| A real folder in an assistant's skill folder | Moves it into `~/.skills` and leaves a link behind, so that assistant keeps it | owned |
+| A real folder in an assistant's skill folder | Moves it into `~/.skills` and leaves a link behind, so that assistant keeps it. A folder that is a git repository moves whole, `.git` included, and goes on as a project in the library; an assistant folder kept in a repository (dotfiles) sees the folder replaced by the link | owned |
 | A link in an assistant's skill folder | Links the library to where it really lives; nothing is moved | linked |
-| Inside a version-controlled project (a plugin you are developing, dotfiles…) | Links to it; the project is never changed | linked |
+| A folder you name (`skillmgr add ./plugin-in-progress`) | Links to it; the folder is never changed | linked |
 | Installed with an assistant's plugin | Copies it into `~/.skills/<plugin>/` with the plugin's shared files; the plugin is not touched | owned |
 | A git repository | Copies the chosen skills into `~/.skills/<plugin>/`, laid out as in the plugin, with the plugin's shared files | owned |
 | A plugin's slash command (`commands/*.md`) | Generates a skill named `<plugin>--<command>` | generated |
@@ -130,7 +130,7 @@ Folders must be absolute or start with `~/`.
 ## Safety
 
 - skillmgr only removes or replaces links recorded as its own. Anything else at a place it wants to use is left alone and reported.
-- Files inside a version-controlled project or an installed plugin are never moved or edited.
+- A folder you name with `add ./folder`, and an installed plugin, are never moved or edited; only real folders in an assistant's skill folder are moved into the library.
 - Each change is planned as a list of reversible steps; if one fails, the completed ones are undone in reverse order.
 - Each step is written down on disk before it is made. If skillmgr is stopped half-way (a closed terminal, a crash, a power cut), later changes refuse to run until `skillmgr sync` rolls the interrupted change back.
 - Only one skillmgr changes the library at a time; another waits for it to finish.

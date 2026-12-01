@@ -96,26 +96,6 @@ func TestFolderDomain_ChangedFiles(t *testing.T) {
 	assert.Equal(t, []string{"SKILL.md", "only-left.md", "only-right.md"}, changed)
 }
 
-func TestFolderDomain_InsideVersionControl(t *testing.T) {
-	tests := []struct {
-		name     string
-		files    map[string]string
-		folder   string
-		expected bool
-	}{
-		{name: "a skill inside a project with .git", files: map[string]string{".git/HEAD": "x", "skills/prd/SKILL.md": "x"}, folder: "skills/prd", expected: true},
-		{name: "a standalone skill folder", files: map[string]string{"skills/prd/SKILL.md": "x"}, folder: "skills/prd", expected: false},
-	}
-	for _, testCase := range tests {
-		t.Run(testCase.name, func(t *testing.T) {
-			root := t.TempDir()
-			writeTree(t, root, testCase.files)
-
-			assert.Equal(t, testCase.expected, NewFolderDomain(filepath.Join(root, testCase.folder)).InsideVersionControl())
-		})
-	}
-}
-
 func TestFolderDomain_Name(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -140,24 +140,6 @@ func (folder FolderDomain) ChangedFiles(other FolderDomain) ([]string, error) {
 	return changedPaths(mine, theirs), nil
 }
 
-// InsideVersionControl reports whether the folder, or any folder above it, is a version-controlled project.
-func (folder FolderDomain) InsideVersionControl() bool {
-	current, err := filepath.EvalSymlinks(folder.path)
-	if err != nil {
-		current = folder.path
-	}
-	for {
-		if _, err := os.Lstat(filepath.Join(current, versionControlDirectory)); err == nil {
-			return true
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return false
-		}
-		current = parent
-	}
-}
-
 func (folder FolderDomain) fileDigests() (map[string]string, error) {
 	return treeDigests(folder.path, nil)
 }

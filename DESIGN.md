@@ -174,9 +174,9 @@ skillmgr add ~/path/to/skill-repo    # a local path
 
 | 原檔狀況 | 動作 | Hub 結果 |
 |---|---|---|
-| Provider 目錄裡的實體資料夾（例：`~/.claude/skills/foo/`） | **搬進** `~/.skills/foo/`，原位置換成指向 Hub 的 symlink | owned |
+| Provider 目錄裡的實體資料夾（例：`~/.claude/skills/foo/`） | **一律搬進** `~/.skills/foo/`，原位置換成指向 Hub 的 symlink。資料夾本身是 git repo 時連同 `.git` 整個搬過去，在 Hub 裡繼續當專案用；provider 目錄位於 git repo 內（例如 dotfiles）時也照搬，那個 repo 會看到資料夾換成連結 | owned |
 | Provider 目錄裡的 symlink（例：指向某個 repo） | 不搬；`~/.skills/foo` 指向原 symlink 的最終目標，provider 連結改指向 Hub | linked |
-| 位於 git repo 內（往上找得到 `.git`） | 不搬；`~/.skills/foo` → 原路徑 | linked |
+| `skillmgr add ./folder` 指定的資料夾（開發中的 plugin、專案） | 不搬；`~/.skills/foo` → 原路徑 | linked |
 | Provider 原生 plugin 安裝的 skill（例：`~/.claude/plugins/...`） | 不搬。Plugin 來自本機路徑 → linked 到該路徑；否則複製一份 | linked / owned |
 
 搬移完成後詢問要連到哪些 provider；原本所在的 provider 自動保持連結。若原 skill 是透過 provider 的 plugin 系統提供，就不再對該 provider 建連結，避免重複載入。
@@ -296,7 +296,7 @@ pdf                     ● Codex        ·       ●      ·
 **STORED IN**：skill 的本體在哪裡，而不是它的種類（種類 owned / linked / generated 在 TUI 展開列與 `--json` 的 `kind`）。
 - `■ library`：在 `~/.skills`（owned、generated），assistant 看到的都是連結。
 - `□ outside`：linked 到 library 與 assistant 之外的資料夾（專案、開發中的 plugin）；TUI 顯示其路徑。
-- `● <assistant>`：在該 assistant 自己的 skill 資料夾。包括還沒收編的 skill，以及因為那個資料夾在 git 版本控制下（例如 dotfiles）而只能 linked 的 skill；資料夾本身是連到別處的 symlink 也算。
+- `● <assistant>`：在該 assistant 自己的 skill 資料夾。主要是還沒收編的 skill；舊版收編、仍以 linked 方式留在 assistant 資料夾的 skill 也會這樣顯示（資料夾本身是連到別處的 symlink 也算），用 `remove <name> --restore` 再 `add <name>` 即可改為搬進 Hub。
 - `--json` 另有 `storage`（`library` / `outside` / `assistant`）與 `storedBy`。
 
 篩選：`--missing codex`、`--provider claude`、`--unmanaged`、`--json`。
@@ -415,7 +415,7 @@ skillmgr regroup [--dry-run] [--yes]  # move skills held alone into their plugin
 ## 7. 安全原則
 
 1. **只刪自己建的連結**：`managedLinks` 外的任何檔案不刪、不覆蓋；目標位置已有非託管項目時報錯跳過。
-2. **不搬 repo 與 plugin 裡的檔案**：位於 git repo 或 provider plugin 目錄的 skill 一律用 linked。
+2. **不搬開發者指定的資料夾與 plugin 裡的檔案**：`add ./folder` 指定的資料夾、assistant 目錄裡的 symlink 所指的位置、provider 安裝的 plugin 一律不搬（linked 或複製）。唯一會搬的是 assistant skill 目錄裡的實體資料夾，連同其中的 `.git` 整個搬進 Hub，原位置留下連結。
 3. **搬移可回滾、可還原**：落盤的操作日誌（中斷後由 `sync` 回滾）+ `remove --restore`；同一時間只有一個 skillmgr 變更 library。
 4. **先預覽再寫入**：`add`、`remove`、`regroup` 預設顯示計畫並確認，`--yes` 跳過；`link` / `unlink` 是開發者明確指定 assistant 的單一動作，直接執行，可用 `--dry-run` 先看。
 5. **不執行來源程式碼**：偵測與檢查皆為靜態分析。
