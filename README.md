@@ -157,6 +157,5 @@ Design and requirements: [`DESIGN.md`](DESIGN.md) and [`.sdd/`](.sdd/). Coding r
 
 ## Known limitations
 
-- Antigravity's handling of symlinked skill folders is not documented and has not been verified against a running Antigravity CLI. If Antigravity does not pick up linked skills, point it at the library through its `skills.json` manifest instead.
 - Skills, slash commands and hooks are shared between assistants; MCP settings and helper agents are not translated. A hook whose moment or tool an assistant lacks is reported as "will not run" there.
 - Only personal (home-folder) skills are managed; per-project skill folders are not.

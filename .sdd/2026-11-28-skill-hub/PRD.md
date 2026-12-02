@@ -497,7 +497,7 @@ Scenario: Filtering by name
 
 - **External Dependencies:** GitHub (or any reachable git host) for imports and refreshes; the developer's git installation.
 - **Known Risks:**
-  - Antigravity's handling of skills that live elsewhere is undocumented; how Antigravity is pointed at the library must be verified.
+  - ~~Antigravity's handling of skills that live elsewhere is undocumented; how Antigravity is pointed at the library must be verified.~~ — Verified 2026-12-02: Antigravity discovers and loads skills connected to the library.
   - Moving a skill out of an assistant is destructive if it fails half-way; every move must be undoable.
   - Assistants may change where they look for skills; the places must be configurable.
 

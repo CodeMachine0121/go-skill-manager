@@ -8,19 +8,24 @@ All code for one business capability — its models, behaviour, the interfaces i
 skill-manager/
 ├── cmd/
 │   └── skillmgr/
-│       └── main.go          # composition root: build config, wire dependencies, run the root command
+│       ├── main.go          # process entry point: read env, handle signals and exit codes
+│       └── app.go           # composition root: load config, wire concrete types, build root command
 ├── internal/
-│   ├── skill/               # shared domain: SKILL.md parsing, frontmatter, compatibility checks
-│   ├── provider/            # shared domain: Claude Code / Codex / Antigravity paths and link rules
-│   ├── hub/                 # feature: ~/.skills, registry, link / unlink / remove
-│   ├── adoption/            # feature: bring an existing provider skill into the hub
-│   ├── gitimport/           # feature: analyse a GitHub repo and import its skills
+│   ├── skill/               # shared domain: SKILL.md parsing, frontmatter, compatibility checks, plugin/marketplace trees
+│   ├── provider/            # shared domain: Claude Code / Codex / Antigravity paths, link rules, automatic-action forms
+│   ├── hub/                 # feature: ~/.skills, registry, lock, journal, change plan, link / unlink / remove / sync
+│   ├── adoption/            # feature: bring an existing provider skill or local folder into the hub
+│   ├── gitimport/           # feature: analyse a git repository / marketplace and import or update its skills
 │   ├── inventory/           # feature: `ls` — skills × providers matrix
-│   ├── tui/                 # delivery: Bubble Tea matrix (calls feature use cases, owns no business rules)
-│   ├── cli/                 # delivery: root cobra command, global flags, output formatting
+│   ├── plugins/             # feature: library skills grouped by plugin; remove / give / take away a whole plugin
+│   ├── relay/               # feature: runtime hook relay translating plugin automatic actions for Codex / Antigravity
+│   ├── terminal/            # delivery: TTY prompter, assistant chooser, home-abbreviating writer, table writer
+│   ├── tui/                 # delivery: Bubble Tea matrix, import wizard, update and plugin cards (owns no business rules)
+│   ├── cli/                 # delivery: root cobra command and `add` router across adoption / gitimport
 │   ├── infrastructure/      # implementations of interfaces declared by features
 │   │   ├── git/             #   GitRepositoryProxy (shells out to git)
-│   │   └── registrystore/   #   RegistryRepository (JSON file under ~/.skills/.skillmgr/)
+│   │   ├── registrystore/   #   RegistryRepository (JSON file under ~/.skills/.skillmgr/)
+│   │   └── shell/           #   CommandProxy (runs plugin automatic-action commands for relay)
 │   └── utilities/           # last-resort technical helpers only (see code-style.md); empty by default
 ├── test/                    # end-to-end tests: build the binary, run it against a temp $HOME
 ├── testdata/                # fixture skills, plugins and repositories
@@ -62,9 +67,9 @@ Entities and domain models never reach `cli.go` or `tui/`; they are converted to
 ## Dependency direction
 
 ```text
-cmd/skillmgr ──► cli, tui ──► features (hub, adoption, gitimport, inventory) ──► skill, provider
-                                   ▲
-infrastructure ────────────────────┘   (implements interfaces declared by features)
+cmd/skillmgr ──► cli, tui, terminal ──► features (hub, adoption, gitimport, inventory, plugins, relay) ──► skill, provider
+                                                ▲
+infrastructure (git, registrystore, shell) ─────┘   (implements interfaces declared by features)
 ```
 
 - Dependencies point **towards the business core**. `skill` and `provider` import nothing from this module.
