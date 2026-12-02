@@ -17,19 +17,19 @@
 
 | Area | Action | What / Why |
 | :--- | :--- | :--- |
-| `cmd/skillmgr/main.go` | **Modify** | Becomes the full composition root: config → catalog → registry → use cases → commands. |
-| `internal/cli` | **Modify** | Root command registers feature commands; `add` routes to adoption or import; no args + TTY → TUI. |
+| `cmd/skillmgr/main.go`, `app.go` | **Modify** | Composition root: `main.go` reads process env / signals; `app.go` loads config and wires catalog → registry → use cases → commands. |
+| `internal/cli` | **Modify** | Root command registers feature commands; `add` classifies input via `AddInputVo` (`vo_add_input.go`) and routes to adoption (`add.go`) or repository import (`add_repository.go`); no args + TTY → TUI. |
 | `internal/skill` | **Add** | Shared domain: SKILL.md document, name rule, folder hashing, source-tree inspection, slash-command conversion. |
 | `internal/provider` | **Add** | Shared domain: the three assistant profiles (where to write, where to read, where bundles live) and scanning their skill directories. |
-| `internal/hub` | **Add** | The library: registry entity, change plan with rollback, admission / connect / disconnect / remove / replace / repair / snapshot. |
+| `internal/hub` | **Add** | The library: registry entity, change plan with rollback (`domain_plan_steps.go`, `domain_plan_steps_tree.go`, `domain_plan_steps_settings.go`), plugin/update identity VOs (`vo_plugin_identity.go`), admission / connect / disconnect / remove / replace / repair / snapshot (`usecase.go`, `usecase_admit.go`, `usecase_connect.go`, `usecase_remove.go`, `usecase_maintenance.go`). |
 | `internal/adoption` | **Add** | Find a skill an assistant or a folder already has and decide how it is placed. |
-| `internal/gitimport` | **Add** | Resolve repository references, clone, inspect, import, refresh. |
+| `internal/gitimport` | **Add** | Resolve repository references, clone, inspect, import (`usecase.go`), refresh (`usecase_refresh.go`, `usecase_refresh_folder.go`, `usecase_marketplace.go`, `usecase_update.go`, `usecase_regroup.go`). |
 | `internal/inventory` | **Add** | The overview matrix. |
 | `internal/terminal` | **Add** | Delivery support: interactive detection, prompts (select / multi-select / confirm), table writer. |
-| `internal/tui` | **Add** | Bubble Tea overview screen. |
+| `internal/tui` | **Add** | Bubble Tea overview screen (`model.go`, `model_actions.go`, `view.go`, plus cards). |
 | `internal/infrastructure/git` | **Add** | `GitRepositoryProxy` (shells out to `git`). |
 | `internal/infrastructure/registrystore` | **Add** | `RegistryRepository` (JSON file, atomic write). |
-| Antigravity `skills.json` manifest connection | **Not touched** | Undocumented symlink behaviour is a risk, but the developer's design uses symlinks; the connection method is a per-assistant seam (§6) so a manifest strategy is add-only later. |
+| Antigravity `skills.json` manifest connection | **Not needed** | ~~Undocumented symlink behaviour is a risk~~ — verified 2026-12-02 on `agy` 1.5.21: Antigravity follows directory symlinks under `~/.gemini/config/skills/` (including plugin-folder subpaths); the per-assistant seam (§6) remains if a manifest strategy is ever needed. |
 | Hooks / MCP / subagents conversion, profiles, project scope | **Not touched** | Out of scope in the PRD. |
 | Crash recovery across process death, file locking | **Not touched** | In-process rollback covers failures; a single-user CLI rarely runs concurrently. Revisit if a lock-file request appears. |
 
@@ -149,7 +149,7 @@ flowchart TD
 
 ## 6. Extensibility & Handoff Notes
 
-- **Most likely next requirement:** a fourth assistant, or connecting Antigravity through its `skills.json` manifest instead of symlinks.
+- **Most likely next requirement:** a fourth assistant *(connecting Antigravity through `skills.json` is no longer needed — verified 2026-12-02 on `agy` 1.5.21)*.
 - **Where it lands:** `provider.AssistantProfileVo` (paths, bundle roots, `RequiresStatedName`) and the `createSymlink` / `removeSymlink` steps that `LibraryUseCase` emits for a connection.
 - **How to add it:**
   - New assistant → add one `Assistant` value and one profile in `provider`; overview, TUI columns, flags and connections follow from `Profiles()`.
@@ -160,7 +160,7 @@ flowchart TD
 - **Known debt / deferred:**
   - ~~No cross-process lock~~ — done 2026-12-01: `LibraryLockDomain` holds `~/.skills/.skillmgr/lock` for every change, and `ChangeJournalDomain` journals each step on disk so `sync` rolls back an interrupted change.
   - "See the differences" on refresh lists changed files, not line diffs — revisit if asked.
-  - Antigravity symlink following is unverified; if a user reports skills missing in Antigravity, implement the manifest connection above.
+  - ~~Antigravity symlink following is unverified; if a user reports skills missing in Antigravity, implement the manifest connection above.~~ — verified 2026-12-02 on `agy` 1.5.21: directory symlinks under `~/.gemini/config/skills/` are discovered and loaded without `skills.json`.
 
 ---
 
@@ -234,7 +234,7 @@ flowchart TD
 ## 8. Risks & Open Decisions
 
 - **Risks / trade-offs:**
-  - Antigravity may not follow symlinks; accepted to match the developer's design, with the manifest seam ready.
+  - ~~Antigravity may not follow symlinks; accepted to match the developer's design, with the manifest seam ready.~~ — verified 2026-12-02 on `agy` 1.5.21: Antigravity follows directory symlinks under `~/.gemini/config/skills/`.
   - Replacing a user's existing reference (US-01 reference form) touches a non-managed item; allowed only inside an explicit adoption of that exact skill, recorded as a managed connection, and undone on failure.
   - Mocked registry in use-case tests means the JSON format is verified only in `registrystore` tests and end-to-end tests.
 - **Open decisions (for implementation):** none blocking. Defaults chosen: names ≤ 64 characters; non-interactive choice = safe default; removing an owned skill requires confirmation, linked and generated do not.

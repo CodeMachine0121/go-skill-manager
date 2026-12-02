@@ -49,6 +49,8 @@ var (
 	ErrRestorePlugin = errors.New("--restore returns one skill; it cannot be used with --plugin")
 	// ErrPathExists means a step would overwrite something.
 	ErrPathExists = errors.New("something already exists at this path")
+	// ErrInvalidRepositoryReference means an input is not a repository address this tool understands.
+	ErrInvalidRepositoryReference = errors.New("not a repository reference")
 )
 
 // ErrSettingsChanged means an assistant's settings changed between planning a change and making it.

@@ -8,19 +8,24 @@ All code for one business capability — its models, behaviour, the interfaces i
 skill-manager/
 ├── cmd/
 │   └── skillmgr/
-│       └── main.go          # composition root: build config, wire dependencies, run the root command
+│       ├── main.go          # process entry point: read env, handle signals and exit codes
+│       └── app.go           # composition root: load config, wire concrete types, build root command
 ├── internal/
-│   ├── skill/               # shared domain: SKILL.md parsing, frontmatter, compatibility checks
-│   ├── provider/            # shared domain: Claude Code / Codex / Antigravity paths and link rules
-│   ├── hub/                 # feature: ~/.skills, registry, link / unlink / remove
-│   ├── adoption/            # feature: bring an existing provider skill into the hub
-│   ├── gitimport/           # feature: analyse a GitHub repo and import its skills
+│   ├── skill/               # shared domain: SKILL.md parsing, frontmatter, compatibility checks, plugin/marketplace trees
+│   ├── provider/            # shared domain: Claude Code / Codex / Antigravity paths, link rules, automatic-action forms
+│   ├── hub/                 # feature: ~/.skills, registry, lock, journal, change plan, link / unlink / remove / sync
+│   ├── adoption/            # feature: bring an existing provider skill or local folder into the hub
+│   ├── gitimport/           # feature: analyse a git repository / marketplace and import or update its skills
 │   ├── inventory/           # feature: `ls` — skills × providers matrix
-│   ├── tui/                 # delivery: Bubble Tea matrix (calls feature use cases, owns no business rules)
-│   ├── cli/                 # delivery: root cobra command, global flags, output formatting
+│   ├── plugins/             # feature: library skills grouped by plugin; remove / give / take away a whole plugin
+│   ├── relay/               # feature: runtime hook relay translating plugin automatic actions for Codex / Antigravity
+│   ├── terminal/            # delivery: TTY prompter, assistant chooser, home-abbreviating writer, table writer
+│   ├── tui/                 # delivery: Bubble Tea matrix, import wizard, update and plugin cards (owns no business rules)
+│   ├── cli/                 # delivery: root cobra command and `add` router across adoption / gitimport
 │   ├── infrastructure/      # implementations of interfaces declared by features
 │   │   ├── git/             #   GitRepositoryProxy (shells out to git)
-│   │   └── registrystore/   #   RegistryRepository (JSON file under ~/.skills/.skillmgr/)
+│   │   ├── registrystore/   #   RegistryRepository (JSON file under ~/.skills/.skillmgr/)
+│   │   └── shell/           #   CommandProxy (runs plugin automatic-action commands for relay)
 │   └── utilities/           # last-resort technical helpers only (see code-style.md); empty by default
 ├── test/                    # end-to-end tests: build the binary, run it against a temp $HOME
 ├── testdata/                # fixture skills, plugins and repositories
@@ -62,15 +67,16 @@ Entities and domain models never reach `cli.go` or `tui/`; they are converted to
 ## Dependency direction
 
 ```text
-cmd/skillmgr ──► cli, tui ──► features (hub, adoption, gitimport, inventory) ──► skill, provider
-                                   ▲
-infrastructure ────────────────────┘   (implements interfaces declared by features)
+cmd/skillmgr ──► cli, tui ──► features (hub, adoption, gitimport, inventory, plugins, relay) ──► skill, provider
+                                      ▲                                                            ▲
+infrastructure (git, registrystore, shell) ──┘   (implements interfaces declared by features)      │
+cli, hub, gitimport, inventory ──► terminal ───────────────────────────────────────────────────────┘
 ```
 
 - Dependencies point **towards the business core**. `skill` and `provider` import nothing from this module.
 - Features may import `skill` and `provider`, and may call another feature's **use case** when it is genuinely the same operation (for example, `gitimport` reuses `hub` to link a freshly imported skill). They never import each other's entities.
 - `infrastructure/` imports features to implement their interfaces; features never import `infrastructure/`.
-- **`cmd/skillmgr/main.go` is the only composition root.** It is the only place that knows concrete types, reads configuration and wires `Repository / Proxy → UseCase → Command`. Nothing else constructs its own dependencies.
+- **`cmd/skillmgr/` is the only composition root.** `main.go` reads process environment/signals, and `app.go` is the only place that knows concrete types, reads configuration, and wires `Repository / Proxy → UseCase → Command`. Nothing else constructs its own dependencies.
 - The word "port" is not used. Abstractions are called interfaces.
 
 ## What gets an interface
@@ -79,13 +85,13 @@ infrastructure ────────────────────┘  
 
 | Thing | Interface? | Injected as |
 | :--- | :--- | :--- |
-| Talks to something outside the process: git, network, the registry file | **Yes**, declared in the consuming package | Real implementation from `main.go`; `testify/mock` in tests |
+| Talks to something outside the process: git, network, the registry file | **Yes**, declared in the consuming package | Real implementation from `cmd/skillmgr/app.go`; `testify/mock` in tests |
 | The filesystem under the user's home (skills, provider directories, symlinks) | **No** — it *is* the business domain of this tool | Real `os` calls against a configurable root; tests point the root at `t.TempDir()` |
 | Internal business logic (planners, frontmatter normalisation, detectors) | **No** | Real instances |
 
 Injected internal components must be **stateless** so the TUI can call them concurrently.
 
-All home-relative paths (`~/.skills`, `~/.claude/skills`, …) are resolved from a single `HomeDirectory` value created in `main.go`. Never call `os.UserHomeDir()` anywhere else.
+All home-relative paths (`~/.skills`, `~/.claude/skills`, …) are resolved from a single `HomeDirectory` value read in `cmd/skillmgr/main.go` and wired through `app.go`. Never call `os.UserHomeDir()` anywhere else.
 
 ## Behaviour lives next to its data
 

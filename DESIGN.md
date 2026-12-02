@@ -157,7 +157,7 @@ plugin folder 是 repo 的 clone 時，另記 `"commit"`（skillmgr checkout 的
 |---|---|---|---|
 | Claude Code | `~/.claude/skills/<name>` → `~/.skills/<name>` | 目錄 symlink | 會跟隨 symlink |
 | Codex | `~/.agents/skills/<name>` → `~/.skills/<name>` | 目錄 symlink | 會跟隨 symlink。`~/.codex/skills` 已 deprecated，不寫入；同名 skill 若兩處都有會重複出現，`ls` 會提示 |
-| Antigravity CLI | `~/.gemini/config/skills/<name>` → `~/.skills/<name>` | 目錄 symlink *(待驗證)* | 若不跟隨 symlink，改在 `~/.gemini/config/skills.json` 加一筆 `{"path": "/Users/<you>/.skills", "include_only": [...]}`（必須是絕對路徑，`~` 不展開），由 skillmgr 維護 `include_only` |
+| Antigravity CLI | `~/.gemini/config/skills/<name>` → `~/.skills/<name>` | 目錄 symlink *(2026-12-02 實機驗證支援)* | 實測 `agy` 1.5.21 會跟隨 `~/.gemini/config/skills/` 下的目錄 symlink（含指向 plugin folder 子路徑的連結），不需改用 `skills.json` |
 
 ### 3.1 相容性：讓一份 SKILL.md 三邊都能讀
 
@@ -377,7 +377,7 @@ pdf                     ● Codex        ·       ●      ·
 
 ### 5.4 Plugin 卡片
 
-**哪些 skill 屬於同一個 plugin**（唯一規則在 `gitimport.NewPluginIdentityVo`）：
+**哪些 skill 屬於同一個 plugin**（唯一規則在 `hub.NewPluginIdentityVo`）：
 
 - 放在 plugin 資料夾裡的 skill 屬於該資料夾的 plugin，以資料夾名稱稱呼。
 - 單獨存放（held alone）的 skill 屬於它來源的 plugin：從 repository 匯入的歸 marketplace plugin 或該 repository；從 assistant 安裝的 plugin 取來的歸該 plugin。
@@ -456,18 +456,20 @@ Package by feature，完整規則見 [`.claude/rules/architecture.md`](.claude/r
 
 ```text
 skill-manager/
-├── cmd/skillmgr/main.go     # composition root
+├── cmd/skillmgr/            # composition root (main.go, app.go)
 ├── internal/
 │   ├── skill/               # SKILL.md frontmatter parse/normalize, compatibility checks
-│   ├── provider/            # Claude Code / Codex / Antigravity paths and link rules
-│   ├── hub/                 # ~/.skills, registry, link / unlink / remove, sync
-│   ├── adoption/            # name resolution, move-or-link rules, journal & rollback
+│   ├── provider/            # Claude Code / Codex / Antigravity paths, link rules, automatic-action forms
+│   ├── hub/                 # ~/.skills, registry, lock, journal, link / unlink / remove, sync
+│   ├── adoption/            # name resolution, move-or-link rules
 │   ├── gitimport/           # URL parsing, clone, detect, update (newer clones, new skills); plugin commands → skill
 │   ├── inventory/           # `ls` matrix
 │   ├── plugins/             # library skills grouped by plugin; remove / give / take away a whole plugin
-│   ├── cli/                 # root cobra command
+│   ├── relay/               # runtime hook relay for Codex / Antigravity automatic actions
+│   ├── terminal/            # TTY prompter, assistant chooser, home-abbreviating writer, table writer
+│   ├── cli/                 # root cobra command and `add` router
 │   ├── tui/                 # Bubble Tea matrix
-│   └── infrastructure/      # git proxy, registry repository
+│   └── infrastructure/      # git proxy, registry repository, shell command proxy
 ├── test/                    # end-to-end tests against a temp $HOME
 └── testdata/
 ```
@@ -491,7 +493,7 @@ skill-manager/
 
 | 項目 | 影響 | 時機 |
 |---|---|---|
-| Antigravity 是否跟隨 symlink 的 skill 目錄 | 決定用 symlink 還是 `skills.json` | M1 |
+| ~~Antigravity 是否跟隨 symlink 的 skill 目錄~~ | 已驗證（2026-12-02，`agy` 1.5.21）：會跟隨 `~/.gemini/config/skills/` 的目錄 symlink，採用 symlink 即可 | M1（完成） |
 | Codex 在 `~/.agents/skills` 與 `~/.codex/skills` 同名時的行為 | `ls` 的重複提示怎麼呈現 | M1 |
 | 其他 provider 遇到 Claude 專屬 frontmatter 欄位是否會報錯 | 是否需要在 owned skill 中移除這些欄位 | M1 |
 | Antigravity slash command 是否有參數佔位符 | commands → skill 的改寫方式 | M3 |

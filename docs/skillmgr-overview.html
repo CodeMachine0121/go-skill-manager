@@ -410,7 +410,7 @@ Link to:  <span class="c-ok">[x]</span> Claude  [ ] Codex  <span class="c-ok">[x
   <p class="sub">官方文件沒寫清楚、需要在 M1 實測的行為。</p>
   <div class="scroll"><table class="tbl">
     <tr><th>項目</th><th>影響</th></tr>
-    <tr><td>Antigravity 是否跟隨 symlink</td><td>不跟隨的話，改在 <code>skills.json</code> 加一筆指向 <code>~/.skills</code> 的絕對路徑，用 <code>include_only</code> 控制</td></tr>
+    <tr><td><s>Antigravity 是否跟隨 symlink</s></td><td>已驗證（2026-12-02，<code>agy</code> 1.5.21）：會跟隨 <code>~/.gemini/config/skills/</code> 下的目錄 symlink，採用 symlink 即可，不需 <code>skills.json</code></td></tr>
     <tr><td>Codex 在 <code>~/.agents/skills</code> 與 <code>~/.codex/skills</code> 同名時的行為</td><td><code>ls</code> 怎麼提示重複</td></tr>
     <tr><td>其他 provider 遇到 Claude 專屬 frontmatter 是否報錯</td><td>收進 Hub 時要不要移除這些欄位</td></tr>
     <tr><td>Antigravity slash command 的參數佔位符</td><td>commands → skill 的改寫方式（M3）</td></tr>

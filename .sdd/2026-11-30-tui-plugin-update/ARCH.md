@@ -18,7 +18,7 @@
 | Area | Action | What / Why |
 | :--- | :--- | :--- |
 | `internal/skill` (`FolderDomain`) | **Add** | `ContentHashAs(name NameVo)` — the content hash this folder would have once written into the library under `name` (SKILL.md's stated name rewritten as `hub.Replace` does). Lets refresh tell "upstream did not change this skill" from "commit moved". |
-| `internal/gitimport` | **Modify / Add** | `UpdateSourceVo` (key, name, from) built from a library skill; `UpdateSources(ctx)`; `CheckSource(ctx, key)`; `RefreshRequest.Sources` and `.Overwrite`; up-to-date shortcut in `refreshSkill`; a mutex serialising downloads (`Fetch`, `ChooseBundles`, `Refresh`). |
+| `internal/gitimport` | **Modify / Add** | `UpdateSources(ctx)`; `CheckSource(ctx, key)`; `RefreshRequest.Sources` and `.Overwrite`; up-to-date shortcut in `refreshSkill` (`usecase_refresh.go`); a mutex serialising downloads (`Fetch`, `ChooseBundles`, `Refresh`). *(Note: `UpdateSourceVo` moved to `internal/hub/vo_plugin_identity.go` on 2026-12-02 alongside `PluginIdentityVo`.)* |
 | `internal/tui` | **Modify / Add** | `updateModel` card (sources list → changes view); background checks on load and reload; status-line hint; `U` key; help line. |
 | `internal/gitimport/cli.go` (`update`) | **Not touched** | Same request as before; only its outcome for unchanged skills becomes "up to date" (shared rule). |
 | `internal/hub` | **Not touched** | `Replace` / `Rebuild` / `Snapshot` already provide everything. |
@@ -31,7 +31,7 @@
 | Name | Kind | Responsibility (purpose) | Collaborators | Satisfies (PRD scenario) |
 | :--- | :--- | :--- | :--- | :--- |
 | `skill.FolderDomain.ContentHashAs(name)` | Domain method | Hash of the folder as the library would hold it under `name`. | `DocumentDomain.WithName` | US-04 "An edited skill with no newer version"; US-03 "The changes are shown…" (other 8 up to date) |
-| `gitimport.UpdateSourceVo` | Value | `NewUpdateSourceVo(hub.LibrarySkillDto) (UpdateSourceVo, bool)`: key + display name + from. Marketplace skill → key `marketplace#ref#bundle`, name = bundle, from = marketplace `owner/repo`. Other repository skill → key `repository#ref`, name = `owner/repo` (`@ref` when set). Not from a repository → false. | `ReferenceVo` | US-01 all |
+| `hub.UpdateSourceVo` | Value | `NewUpdateSourceVo(hub.LibrarySkillDto) (UpdateSourceVo, bool)`: key + display name + from. Marketplace skill → key `marketplace#ref#bundle`, name = bundle, from = marketplace `owner/repo`. Other repository skill → key `repository#ref`, name = `owner/repo` (`@ref` when set). Not from a repository → false. *(Moved from `gitimport` to `hub` on 2026-12-02.)* | `hub.RepositoryReferenceVo` | US-01 all |
 | `GitImportUseCase.UpdateSources(ctx)` | Use-case method | `[]UpdateSourceDto{Key, Name, From, Skills}` from the library snapshot, no network, in first-seen order. | `hub.LibraryUseCase.Snapshot` | US-01 all |
 | `GitImportUseCase.CheckSource(ctx, key)` | Use-case method | Dry-run `Refresh{Sources: [key], Policy: Ask, DryRun: true}` and derive `SourceCheckDto{Mark, Reason, Items, Notices}`: `MarkNoLongerListed` if any item not-listed, `MarkUnreachable` if every item unreachable (reason from the first), `MarkUpdateAvailable` if any item updated / conflict or a notice, else `MarkUpToDate`. | `Refresh` | US-02 all |
 | `RefreshRequest.Sources`, `.Overwrite` | Request fields | Limit a refresh to some sources; overwrite the named edited skills even under `PolicyKeep`. | — | US-03, US-04 |

@@ -2,6 +2,8 @@ package gitimport
 
 import (
 	"context"
+
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 )
 
 // UpdateSources lists the update sources of the library's imported skills, in the order their first skill
@@ -14,7 +16,7 @@ func (useCase *GitImportUseCase) UpdateSources(ctx context.Context) ([]UpdateSou
 	sources := []UpdateSourceDto{}
 	positions := map[string]int{}
 	for _, librarySkill := range snapshot.Skills {
-		source, imported := NewUpdateSourceVo(librarySkill)
+		source, imported := hub.NewUpdateSourceVo(librarySkill)
 		if !imported {
 			continue
 		}
