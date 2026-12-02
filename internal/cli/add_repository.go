@@ -94,16 +94,16 @@ func (flow addFlow) chooseBundles(ctx context.Context, preview gitimport.ImportP
 	}
 	if !flow.dependencies.Prompter.Interactive() || flow.options.yes {
 		fmt.Fprintln(flow.out, "Import cancelled: "+strings.Join(problems, "; "))
-		return gitimport.ImportPreviewDto{}, gitimport.ErrImportCancelled
+		return preview, gitimport.ErrImportCancelled
 	}
 	fmt.Fprintln(flow.out, strings.Join(problems, "\n"))
 	choice, err := flow.dependencies.Prompter.Select("Go on without them?", []string{"Skip " + strings.Join(skipped, ", "), "Cancel import"})
 	if err != nil {
-		return gitimport.ImportPreviewDto{}, err
+		return preview, err
 	}
 	if choice == 1 {
 		fmt.Fprintln(flow.out, "Import cancelled.")
-		return gitimport.ImportPreviewDto{}, gitimport.ErrImportCancelled
+		return preview, gitimport.ErrImportCancelled
 	}
 	for _, bundle := range skipped {
 		fmt.Fprintf(flow.out, "%s was skipped: it could not be downloaded\n", bundle)

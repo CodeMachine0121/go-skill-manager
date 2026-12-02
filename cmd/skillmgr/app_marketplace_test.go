@@ -94,6 +94,8 @@ func TestApplication_APluginThatCannotBeDownloaded(t *testing.T) {
 			}
 			assert.Contains(t, output, testCase.expectedOutput)
 			assert.Equal(t, testCase.expectedTddSkill, s.inLibrary("red-green"))
+			downloads, _ := os.ReadDir(filepath.Join(s.home, ".skills/.skillmgr/downloads"))
+			assert.Empty(t, downloads)
 		})
 	}
 }
