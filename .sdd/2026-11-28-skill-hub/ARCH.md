@@ -149,7 +149,7 @@ flowchart TD
 
 ## 6. Extensibility & Handoff Notes
 
-- **Most likely next requirement:** a fourth assistant, or connecting Antigravity through its `skills.json` manifest instead of symlinks.
+- **Most likely next requirement:** a fourth assistant *(connecting Antigravity through `skills.json` is no longer needed — verified 2026-12-02 on `agy` 1.5.21)*.
 - **Where it lands:** `provider.AssistantProfileVo` (paths, bundle roots, `RequiresStatedName`) and the `createSymlink` / `removeSymlink` steps that `LibraryUseCase` emits for a connection.
 - **How to add it:**
   - New assistant → add one `Assistant` value and one profile in `provider`; overview, TUI columns, flags and connections follow from `Profiles()`.
