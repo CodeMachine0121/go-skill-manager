@@ -9,7 +9,7 @@
 ## 1. Design Goal & Guiding Principle
 
 - **In one sentence:** add a `plugins` feature that groups the library's skills into plugins (placed or held alone) and acts on a plugin as one batch through new multi-skill operations in `hub`, surfaced as a `p` card on the screen and as `--plugin` on `remove`, `link` and `unlink`.
-- **Guiding principle:** **a plugin action is a skill action over a set.** `hub` gains batch operations that plan many skills into *one* plan (one preview, all or nothing, one reconciliation of automatic actions); the single-skill operations become the one-element case of the same planning code. Who belongs to a plugin is decided in exactly one place, next to the existing "where did this skill come from" logic in `gitimport`.
+- **Guiding principle:** **a plugin action is a skill action over a set.** `hub` gains batch operations that plan many skills into *one* plan (one preview, all or nothing, one reconciliation of automatic actions); the single-skill operations become the one-element case of the same planning code. Who belongs to a plugin is decided in exactly one place, in `hub` (`hub.NewPluginIdentityVo` / `hub.NewUpdateSourceVo`), right next to `LibrarySkillDto` and `OriginVo` so `plugins` does not depend on `gitimport` *(moved from `gitimport` to `hub` on 2026-12-02)*.
 
 ---
 
@@ -17,12 +17,12 @@
 
 | Area | Action | What / Why |
 | :--- | :--- | :--- |
-| `internal/hub/usecase.go` | **Modify** | Extract per-skill planning from `Remove`, `Connect`, `Disconnect` into `planRemoval`, `planConnection` (exists), `planDisconnection`; add `RemoveSkills`, `ConnectSkills`, `DisconnectSkills` that plan a set into one plan and one `run` |
+| `internal/hub/usecase_connect.go`, `usecase_remove.go` | **Modify** | Extract per-skill planning from `Remove`, `Connect`, `Disconnect` into `planRemoval`, `planConnection` (exists), `planDisconnection`; add `RemoveSkills`, `ConnectSkills`, `DisconnectSkills` that plan a set into one plan and one `run` *(split from `usecase.go` on 2026-12-02)* |
 | `internal/hub/dto.go` | **Modify** | `SkillsRemovalRequest{Skills, DryRun}`, `SkillsConnectionRequest{Skills, Assistants, DryRun}`, `SkillsDisconnectionRequest{Skills, Assistants, DryRun}` |
 | `internal/hub/cli.go` | **Modify** | `remove`, `link`, `unlink` accept `--plugin <name>` (exclusive with the skill argument); a consumer interface `iPluginSkills` resolves the name |
-| `internal/gitimport` | **Add** `PluginOf(LibrarySkillDto) (PluginIdentityVo, bool)` | One rule for "which plugin a skill belongs to": placed skills by their folder's source; held-alone repository/catalogue skills by `NewUpdateSourceVo(...).PluginSource`; held-alone skills from an assistant-installed plugin by the installed placement's source; generated skills by their bundle |
+| `internal/hub/vo_plugin_identity.go` | **Add** `NewPluginIdentityVo(LibrarySkillDto) (PluginIdentityVo, bool)` & `NewUpdateSourceVo` | One rule for "which plugin a skill belongs to" (moved from `internal/gitimport` on 2026-12-02 so `plugins` has no dependency on `gitimport`): placed skills by their folder's source; held-alone repository/catalogue skills by `NewUpdateSourceVo(...).PluginSource`; held-alone skills from an assistant-installed plugin by the installed placement's source; generated skills by their bundle |
 | `internal/plugins` (new feature) | **Add** | `PluginsUseCase`: `List`, `Remove`, `Give`, `TakeAway`, `SkillsOf` (implements hub's `iPluginSkills`), `UpdateSource` (the update-source key for a plugin, or why it has none) |
-| `internal/tui` | **Add** `model_plugins.go`; **Modify** `model.go`, `view.go`, `model_update.go` | `p` opens the plugin card; `space` / `d` / `U` act through the plan dialog; the update card can open with one source chosen |
+| `internal/tui` | **Add** `model_plugins.go`, `model_plugins_actions.go`, `view_plugins.go`; **Modify** `model.go`, `model_actions.go`, `view.go`, `model_update.go` | `p` opens the plugin card; `space` / `d` / `U` act through the plan dialog; the update card can open with one source chosen |
 | `cmd/skillmgr/app.go` | **Modify** | Wire `PluginsUseCase`; pass it to the three hub commands and the screen |
 | `DESIGN.md`, `README.md` | **Modify** | Document the card, its keys and `--plugin` |
 | Automatic actions, update logic | **Not touched** | Batch operations go through `run`, so automatic actions follow; update reuses the existing card and `Refresh` |
@@ -34,9 +34,9 @@
 
 | Name | Kind | Responsibility (purpose) | Collaborators | Satisfies |
 | :--- | :--- | :--- | :--- | :--- |
-| `gitimport.PluginIdentityVo` | Value | `Key` (stable identity: the plugin folder's source), `Name`, `From`, `Updatable` + `NotUpdatableReason` | — | US-01, US-04 |
-| `gitimport.(*GitImportUseCase).PluginOf` | Method | The single rule mapping a library skill to its plugin identity; `false` for skills from no plugin | `NewUpdateSourceVo`, installed placement | US-01 rule "which plugin" |
-| `plugins.PluginsUseCase` | Use case | Group the snapshot into plugins and act on one as a whole | `hub.LibraryUseCase`, `gitimport.GitImportUseCase`, `provider.CatalogDomain` | US-01…US-04 |
+| `hub.PluginIdentityVo` | Value | `Key` (stable identity: the plugin folder's source), `Name`, `From`, `Repository`, `UpdateSource` + `NotUpdatableReason` | — | US-01, US-04 |
+| `hub.NewPluginIdentityVo` | Value constructor | The single rule mapping a library skill to its plugin identity; `false` for skills from no plugin *(moved from `gitimport` on 2026-12-02)* | `hub.NewUpdateSourceVo`, `skill.FolderDomain` | US-01 rule "which plugin" |
+| `plugins.PluginsUseCase` | Use case | Group the snapshot into plugins and act on one as a whole | `hub.LibraryUseCase`, `provider.CatalogDomain` | US-01…US-04 |
 | `plugins.PluginDto` | Output | `Key`, `Name`, `From`, `Folder` (empty when only held alone), `HeldAlone []string`, `Skills []string`, `Given map[Assistant]int`, `AutomaticActions []hub.AutomaticActionStatusDto`, `UpdateSource` (key or empty) + `NotUpdatableReason` | — | US-01 |
 | `plugins.PluginRequest` / `PluginAssistantsRequest` | Input | plugin name or key, assistants, dry run | — | US-02, US-03 |
 | `hub.iPluginSkills` | Consumer interface | `SkillsOf(ctx, name) (PluginSkillsVo{Name, Skills}, error)` for the CLI; errors `ErrUnknownPlugin`, `ErrAmbiguousPlugin` (lists candidates with where each came from) | implemented by `PluginsUseCase` | US-02 CLI, US-03 CLI |
@@ -64,8 +64,7 @@
 flowchart TD
     TUI[tui: p card] --> PU[plugins.PluginsUseCase]
     CLI[hub cli: remove/link/unlink --plugin] -->|iPluginSkills| PU
-    PU --> GI[gitimport.PluginOf / UpdateSources]
-    PU --> HUB[hub.RemoveSkills / ConnectSkills / DisconnectSkills]
+    PU --> HUB[hub.NewPluginIdentityVo / RemoveSkills / ConnectSkills / DisconnectSkills]
     CLI --> HUB
     HUB --> RUN[run: one plan + automatic-action reconcile]
     TUI -->|U| UPD[update card, one source chosen]

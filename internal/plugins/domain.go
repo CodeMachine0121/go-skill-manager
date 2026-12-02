@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/CodeMachine0121/go-skill-manager/internal/gitimport"
 	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 	"github.com/CodeMachine0121/go-skill-manager/internal/provider"
 )
@@ -21,7 +20,7 @@ func NewPluginsDomain(snapshot hub.LibrarySnapshotDto, assistants []provider.Ass
 	positions := map[string]int{}
 	plugins := []PluginDto{}
 	for _, librarySkill := range snapshot.Skills {
-		identity, found := gitimport.NewPluginIdentityVo(librarySkill)
+		identity, found := hub.NewPluginIdentityVo(librarySkill)
 		if !found {
 			continue
 		}

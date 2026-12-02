@@ -43,10 +43,11 @@ was taken in before plugin folders and is held alone.
 
 ## Deviations from ARCH
 
-- **Plugin identity is a value constructor, not a use-case method.** ARCH names `(*GitImportUseCase).PluginOf`. The
-  rule needs no state of the use case, and the existing "which update source" rule beside it is the value
-  constructor `NewUpdateSourceVo`; the project rules put behaviour on models. It is therefore
-  `gitimport.NewPluginIdentityVo(hub.LibrarySkillDto)`, still the one place that decides plugin membership.
+- **Plugin identity is a value constructor in `hub`, not a use-case method in `gitimport`.** ARCH originally named
+  `(*GitImportUseCase).PluginOf`. The rule needs no state of the use case, and moving `NewPluginIdentityVo` together
+  with `NewUpdateSourceVo` into `internal/hub/vo_plugin_identity.go` (2026-12-02) keeps plugin identity next to
+  `hub.LibrarySkillDto` and removes `plugins`' dependency on `gitimport`. It is therefore
+  `hub.NewPluginIdentityVo(hub.LibrarySkillDto)`, still the one place that decides plugin membership.
 - **`SkillsRemovalRequest` carries `Confirmed`.** ARCH lists `{Skills, DryRun}` but also says the confirmation rule
   for owned skills applies to the batch as a whole, which needs the field.
 - **No separate `UpdateSource` method on the plugins use case.** ARCH lists one; `PluginDto` already carries the

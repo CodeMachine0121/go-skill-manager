@@ -19,8 +19,8 @@
 | :--- | :--- | :--- |
 | `internal/provider` | **Add** `domain_automatic_actions.go`, `domain_automatic_action_form_claude.go`, `…_antigravity.go`, `…_codex.go`, `vo_automatic_action.go` | Parse the author form; one form per assistant: settings location, own-installation check, translation, merge into settings |
 | `internal/hub` | **Add** `domain_automatic_action_plan.go`, `automatic_action_form.go` (consumer interface) | Reconciler: desired vs actual per assistant × plugin, emitting plan steps and report lines |
-| `internal/hub/usecase.go` | **Modify** | `run` calls the reconciler before describing the plan; `planPluginFolder` / `ReplaceShared` record where a plugin's new files come from during this change; `Snapshot` reports per-plugin automatic-action status |
-| `internal/hub/domain_plan_steps.go` | **Add** `rewriteSettingsStep` | Writes a settings file only if it still holds the content the plan was computed from; restores it on undo |
+| `internal/hub/usecase.go`, `usecase_admit.go`, `usecase_maintenance.go` | **Modify** | `run` (`usecase.go`) calls the reconciler before describing the plan; `planPluginFolder` (`usecase_admit.go`) / `ReplacePluginFolder` (`usecase_maintenance.go`) record where a plugin's new files come from during this change; `Snapshot` (`usecase.go`) reports per-plugin automatic-action status *(split across `usecase_*.go` on 2026-12-02)* |
+| `internal/hub/domain_plan_steps_settings.go` | **Add** `rewriteSettingsStep` | Writes a settings file only if it still holds the content the plan was computed from; restores it on undo *(extracted from `domain_plan_steps.go` on 2026-12-02)* |
 | `internal/hub/entity.go` | **Modify** | `PluginRecord.AutomaticActions map[assistant]fingerprint` — what the library last wrote, to tell a hand edit from a plugin change |
 | `internal/relay` (new feature) | **Add** | Hidden command `skillmgr relay <assistant> …` invoked *by an assistant* at run time to translate its call into the author's form and back (Antigravity, Codex tool moments) |
 | `internal/skill/domain_source_tree.go` | **Modify** | Hooks no longer reported as "not included" |
