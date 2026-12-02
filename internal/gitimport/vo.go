@@ -2,7 +2,6 @@ package gitimport
 
 import (
 	"fmt"
-	"path"
 	"regexp"
 	"strings"
 
@@ -11,13 +10,9 @@ import (
 
 var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// ReferenceVo is a parsed repository reference.
+// ReferenceVo is a parsed repository reference with download-folder naming.
 type ReferenceVo struct {
-	URL        string
-	Owner      string
-	Repository string
-	Ref        string
-	Subpath    string
+	hub.RepositoryReferenceVo
 }
 
 // NewReferenceVo parses "owner/repo", "https://github.com/owner/repo[/tree/<ref>/<folder>]",
@@ -27,12 +22,7 @@ func NewReferenceVo(input string) (ReferenceVo, error) {
 	if err != nil {
 		return ReferenceVo{}, fmt.Errorf("%q: %w", input, ErrInvalidReference)
 	}
-	return ReferenceVo(parsed), nil
-}
-
-// DisplayName is "owner/repo".
-func (reference ReferenceVo) DisplayName() string {
-	return reference.Owner + "/" + reference.Repository
+	return ReferenceVo{RepositoryReferenceVo: parsed}, nil
 }
 
 // CacheKey names the repository's download folder: "owner__repo" for GitHub, with the host in front for any other
@@ -40,7 +30,7 @@ func (reference ReferenceVo) DisplayName() string {
 func (reference ReferenceVo) CacheKey() string {
 	safe := strings.NewReplacer("/", "_", "\\", "_", ":", "_")
 	key := reference.Owner + "__" + reference.Repository
-	if host, _, _ := strings.Cut(hub.RepositoryReferenceVo(reference).Location(), "/"); host != "" && host != "github.com" {
+	if host, _, _ := strings.Cut(reference.Location(), "/"); host != "" && host != "github.com" {
 		key = safe.Replace(host) + "__" + key
 	}
 	if reference.Ref != "" {
@@ -56,7 +46,7 @@ func (reference ReferenceVo) LegacyCacheKey() string {
 
 // SameRepository tells whether both references name one repository, however the address is written.
 func (reference ReferenceVo) SameRepository(other ReferenceVo) bool {
-	return hub.RepositoryReferenceVo(reference).SameRepository(hub.RepositoryReferenceVo(other))
+	return reference.RepositoryReferenceVo.SameRepository(other.RepositoryReferenceVo)
 }
 
 // BundlePlaceVo is where a chosen marketplace plugin is read from: a folder of the marketplace's own download,
@@ -82,12 +72,9 @@ func (place BundlePlaceVo) Local() bool {
 // Reference is the place's repository as a parsed reference; an address this tool cannot parse is named after
 // its last path element.
 func (place BundlePlaceVo) Reference() ReferenceVo {
-	reference, err := NewReferenceVo(place.URL)
-	if err != nil {
-		reference = ReferenceVo{URL: place.URL, Owner: "repository", Repository: strings.TrimSuffix(path.Base(place.URL), ".git")}
-	}
+	reference := hub.NewRepositoryReferenceOrFallbackVo(place.URL)
 	reference.Ref = place.Ref
-	return reference
+	return ReferenceVo{RepositoryReferenceVo: reference}
 }
 
 // CacheKey names the place's download folder; a ref gets its own folder so two pins never share one.

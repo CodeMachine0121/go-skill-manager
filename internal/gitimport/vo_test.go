@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/CodeMachine0121/go-skill-manager/internal/hub"
 )
 
 func TestNewReferenceVo(t *testing.T) {
@@ -17,37 +19,37 @@ func TestNewReferenceVo(t *testing.T) {
 		{
 			name:     "owner/repo shorthand",
 			input:    "vercel-labs/agent-skills",
-			expected: ReferenceVo{URL: "https://github.com/vercel-labs/agent-skills.git", Owner: "vercel-labs", Repository: "agent-skills"},
+			expected: ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: "https://github.com/vercel-labs/agent-skills.git", Owner: "vercel-labs", Repository: "agent-skills"}},
 		},
 		{
 			name:     "web address",
 			input:    "https://github.com/vercel-labs/agent-skills",
-			expected: ReferenceVo{URL: "https://github.com/vercel-labs/agent-skills.git", Owner: "vercel-labs", Repository: "agent-skills"},
+			expected: ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: "https://github.com/vercel-labs/agent-skills.git", Owner: "vercel-labs", Repository: "agent-skills"}},
 		},
 		{
 			name:     "web address of a branch and sub-folder",
 			input:    "https://github.com/o/r/tree/main/skills",
-			expected: ReferenceVo{URL: "https://github.com/o/r.git", Owner: "o", Repository: "r", Ref: "main", Subpath: "skills"},
+			expected: ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: "https://github.com/o/r.git", Owner: "o", Repository: "r", Ref: "main", Subpath: "skills"}},
 		},
 		{
 			name:     "web address of a branch",
 			input:    "https://github.com/o/r/tree/dev/",
-			expected: ReferenceVo{URL: "https://github.com/o/r.git", Owner: "o", Repository: "r", Ref: "dev"},
+			expected: ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: "https://github.com/o/r.git", Owner: "o", Repository: "r", Ref: "dev"}},
 		},
 		{
 			name:     "git clone URL",
 			input:    "https://github.com/o/r.git",
-			expected: ReferenceVo{URL: "https://github.com/o/r.git", Owner: "o", Repository: "r"},
+			expected: ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: "https://github.com/o/r.git", Owner: "o", Repository: "r"}},
 		},
 		{
 			name:     "ssh address",
 			input:    "git@github.com:o/r.git",
-			expected: ReferenceVo{URL: "git@github.com:o/r.git", Owner: "o", Repository: "r"},
+			expected: ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: "git@github.com:o/r.git", Owner: "o", Repository: "r"}},
 		},
 		{
 			name:     "local file URL",
 			input:    "file:///srv/git/team/skills.git",
-			expected: ReferenceVo{URL: "file:///srv/git/team/skills.git", Owner: "team", Repository: "skills"},
+			expected: ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: "file:///srv/git/team/skills.git", Owner: "team", Repository: "skills"}},
 		},
 		{name: "not a reference", input: "just words here", expectedError: ErrInvalidReference},
 	}
@@ -66,7 +68,7 @@ func TestNewReferenceVo(t *testing.T) {
 }
 
 func TestReferenceVo_Names(t *testing.T) {
-	reference := ReferenceVo{Owner: "vercel-labs", Repository: "agent-skills"}
+	reference := ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{Owner: "vercel-labs", Repository: "agent-skills"}}
 
 	assert.Equal(t, "vercel-labs/agent-skills", reference.DisplayName())
 	assert.Equal(t, "vercel-labs__agent-skills", reference.CacheKey())
@@ -116,7 +118,7 @@ func TestReferenceVo_SameRepository(t *testing.T) {
 	}
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
-			assert.Equal(t, testCase.expected, ReferenceVo{URL: testCase.left}.SameRepository(ReferenceVo{URL: testCase.right}))
+			assert.Equal(t, testCase.expected, ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: testCase.left}}.SameRepository(ReferenceVo{RepositoryReferenceVo: hub.RepositoryReferenceVo{URL: testCase.right}}))
 		})
 	}
 }

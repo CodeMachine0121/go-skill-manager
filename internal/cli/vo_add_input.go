@@ -36,7 +36,7 @@ func NewAddInputVo(input, home string) AddInputVo {
 	if input == "" {
 		return AddInputVo{Kind: AddInputUnmanaged}
 	}
-	if isExplicitPath(input) {
+	if input == "~" || strings.HasPrefix(input, "~/") || filepath.IsAbs(input) || strings.HasPrefix(input, ".") {
 		return AddInputVo{Kind: AddInputPath, Value: absolutePath(input, home)}
 	}
 	_, nameErr := skill.NewNameVo(input)
@@ -49,14 +49,13 @@ func NewAddInputVo(input, home string) AddInputVo {
 	return AddInputVo{Kind: AddInputName, Value: input}
 }
 
-func isExplicitPath(input string) bool {
-	return input == "~" || strings.HasPrefix(input, "~/") || filepath.IsAbs(input) || strings.HasPrefix(input, ".")
-}
-
 func absolutePath(input, home string) string {
 	if input == "~" || strings.HasPrefix(input, "~/") {
 		return filepath.Join(home, strings.TrimPrefix(input, "~"))
 	}
-	absolute, _ := filepath.Abs(input)
+	absolute, err := filepath.Abs(input)
+	if err != nil {
+		return filepath.Clean(input)
+	}
 	return absolute
 }

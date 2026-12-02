@@ -71,8 +71,8 @@ func (reference RepositoryReferenceVo) SameRepository(other RepositoryReferenceV
 	return reference.Location() == other.Location()
 }
 
-// repositoryReferenceOrFallback parses url, naming an unparsed address after its last path element.
-func repositoryReferenceOrFallback(url string) RepositoryReferenceVo {
+// NewRepositoryReferenceOrFallbackVo parses url, naming an unparsed address after its last path element.
+func NewRepositoryReferenceOrFallbackVo(url string) RepositoryReferenceVo {
 	reference, err := NewRepositoryReferenceVo(url)
 	if err != nil {
 		return RepositoryReferenceVo{URL: url, Owner: "repository", Repository: strings.TrimSuffix(path.Base(url), ".git")}
@@ -105,11 +105,11 @@ func NewUpdateSourceVo(librarySkill LibrarySkillDto) (UpdateSourceVo, bool) {
 	case origin.Marketplace != "":
 		key := "marketplace " + origin.Marketplace + "#" + origin.MarketplaceReference + "#" + origin.Bundle
 		return UpdateSourceVo{
-			Key: key, Name: origin.Bundle, From: repositoryReferenceOrFallback(origin.Marketplace).DisplayName(),
+			Key: key, Name: origin.Bundle, From: NewRepositoryReferenceOrFallbackVo(origin.Marketplace).DisplayName(),
 			Folder: origin.Bundle, PluginSource: key,
 		}, true
 	}
-	reference := repositoryReferenceOrFallback(origin.Repository)
+	reference := NewRepositoryReferenceOrFallbackVo(origin.Repository)
 	name := reference.DisplayName()
 	if origin.Reference != "" {
 		name += " @ " + origin.Reference
@@ -146,7 +146,7 @@ func NewPluginIdentityVo(librarySkill LibrarySkillDto) (PluginIdentityVo, bool) 
 		identity := PluginIdentityVo{Key: source.PluginSource, Name: source.Folder, From: source.From, UpdateSource: source.Key}
 		if source.From == "" {
 			identity.From = source.Name
-			identity.Repository = repositoryReferenceOrFallback(origin.Repository).DisplayName()
+			identity.Repository = NewRepositoryReferenceOrFallbackVo(origin.Repository).DisplayName()
 		}
 		if librarySkill.Plugin != "" {
 			identity.Name = librarySkill.Plugin
